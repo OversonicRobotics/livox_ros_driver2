@@ -26,6 +26,10 @@
     <depend>apr</depend>
     <depend>apr-util</depend>
     <depend>oversonic_nav2_msgs</depend>
+    <depend>tf2</depend>
+    <depend>tf2_ros</depend>
+    <depend>tf2_geometry_msgs</depend>
+    <depend>tf2_sensor_msgs</depend>
 
     <export>
         <build_type>ament_cmake</build_type>

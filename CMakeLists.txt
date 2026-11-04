@@ -34,6 +34,10 @@ find_package(PCL REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(tf2_sensor_msgs REQUIRED)
 
 # check apr
 find_package(PkgConfig)
@@ -64,6 +68,7 @@ add_definitions(${PCL_DEFINITIONS})
 ament_auto_add_library(${PROJECT_NAME} SHARED
   src/livox_ros_driver2.cpp
   src/lddc.cpp
+  src/laserscan_converter.cpp
   src/driver_node.cpp
   src/lds.cpp
   src/lds_lidar.cpp

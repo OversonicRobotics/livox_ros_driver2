@@ -102,6 +102,9 @@ void Lddc::DistributePointCloudData(void) {
       merged_pcd_pub_ = std::dynamic_pointer_cast<rclcpp::Publisher<PointCloud2>>(base_pub);
     }
     merged_pcd_pub_->publish(merged_cloud);
+    if (laserscan_converter_) {
+      laserscan_converter_->ConvertAndPublish(merged_cloud);
+    }
   } else if (kLivoxCustomMsg == transfer_format_ && !custom_buffer.empty()) {
     CustomMsg merged_msg = MergeMessages(custom_buffer);
     if (!merged_custom_pub_) {
@@ -112,6 +115,9 @@ void Lddc::DistributePointCloudData(void) {
       merged_custom_pub_ = std::dynamic_pointer_cast<rclcpp::Publisher<CustomMsg>>(base_pub);
     }
     merged_custom_pub_->publish(merged_msg);
+    if (laserscan_converter_) {
+      laserscan_converter_->ConvertAndPublish(merged_msg);
+    }
   }
 }
 
@@ -308,6 +314,10 @@ void Lddc::PublishPointcloud2Data(const uint8_t index, const uint64_t timestamp,
 
   if (kOutputToRos == output_type_) {
     publisher_ptr->publish(cloud);
+    auto* converter = GetOrCreatePerLidarConverter(index);
+    if (converter) {
+      converter->ConvertAndPublish(cloud);
+    }
   }
 }
 
@@ -352,6 +362,10 @@ void Lddc::PublishCustomPointData(const CustomMsg& livox_msg, const uint8_t inde
 
   if (kOutputToRos == output_type_) {
     publisher_ptr->publish(livox_msg);
+    auto* converter = GetOrCreatePerLidarConverter(index);
+    if (converter) {
+      converter->ConvertAndPublish(livox_msg);
+    }
   }
 }
 
@@ -542,6 +556,20 @@ CustomMsg Lddc::MergeMessages(const std::vector<CustomMsg>& buffer) {
   }
 
   return merged;
+}
+
+LaserScanConverter* Lddc::GetOrCreatePerLidarConverter(uint8_t handle) {
+  if (!laserscan_config_.enabled || !laserscan_node_) {
+    return nullptr;
+  }
+  if (!per_lidar_converters_[handle]) {
+    LaserScanConfig config = laserscan_config_;
+    std::string ip_string = IpNumToString(lds_->lidars_[handle].handle);
+    config.topic = "laserscan_" + ReplacePeriodByUnderline(ip_string);
+    per_lidar_converters_[handle] =
+        std::make_unique<LaserScanConverter>(config, laserscan_tf_buffer_, laserscan_node_);
+  }
+  return per_lidar_converters_[handle].get();
 }
 
 }  // namespace livox_ros

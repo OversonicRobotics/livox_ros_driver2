@@ -31,6 +31,7 @@
 
 #include "driver_node.h"
 #include "lds.h"
+#include "laserscan_converter.h"
 
 namespace livox_ros {
 
@@ -78,6 +79,17 @@ class Lddc final {
 
   void SetPublishFrq(uint32_t frq) { publish_frq_ = frq; }
 
+  void SetLaserScanConfig(const LaserScanConfig& config,
+                          std::shared_ptr<tf2_ros::Buffer> tf_buffer,
+                          rclcpp::Node* node) {
+    laserscan_config_ = config;
+    laserscan_tf_buffer_ = tf_buffer;
+    laserscan_node_ = node;
+    if (merge_pointcloud_) {
+      laserscan_converter_ = std::make_unique<LaserScanConverter>(config, tf_buffer, node);
+    }
+  }
+
  public:
   Lds *lds_;
 
@@ -117,6 +129,8 @@ class Lddc final {
   PublisherPtr GetCurrentPublisher(uint8_t index);
   PublisherPtr GetCurrentImuPublisher(uint8_t index);
 
+  LaserScanConverter* GetOrCreatePerLidarConverter(uint8_t handle);
+
   std::shared_ptr<rclcpp::Publisher<PointCloud2>> merged_pcd_pub_;
   std::shared_ptr<rclcpp::Publisher<CustomMsg>> merged_custom_pub_;
 
@@ -136,6 +150,12 @@ class Lddc final {
   PublisherPtr global_imu_pub_;
 
   livox_ros::DriverNode *cur_node_;
+
+  LaserScanConfig laserscan_config_;
+  std::shared_ptr<tf2_ros::Buffer> laserscan_tf_buffer_;
+  rclcpp::Node* laserscan_node_ = nullptr;
+  std::unique_ptr<LaserScanConverter> laserscan_converter_;
+  std::unique_ptr<LaserScanConverter> per_lidar_converters_[kMaxSourceLidar];
 };
 
 }  // namespace livox_ros
