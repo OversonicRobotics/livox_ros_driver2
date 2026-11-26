@@ -53,6 +53,27 @@ DriverNode::~DriverNode() {
 }
 
 
+
+void DriverNode::SetFovCallback(const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
+                                std::shared_ptr<std_srvs::srv::SetBool::Response> response) {
+  int fov_en = request->data ? 1 : 2;
+  RCLCPP_INFO(this->get_logger(), "Runtime parameter update via service: setting fov_en = %d", fov_en);
+  if (lddc_ptr_ && lddc_ptr_->lds_) {
+    LdsLidar* lds = static_cast<LdsLidar*>(lddc_ptr_->lds_);
+    for (int i = 0; i < kMaxSourceLidar; ++i) {
+      LidarDevice* lidar = &lds->lidars_[i];
+      if (lidar->connect_state == kConnectStateSampling) {
+        EnableLivoxLidarFov(lidar->handle, static_cast<uint8_t>(fov_en), LivoxLidarCallback::EnableFovCallback, lds);
+      }
+    }
+    response->success = true;
+    response->message = "FOV update command sent to Livox SDK";
+  } else {
+    response->success = false;
+    response->message = "Lidar not connected or initialized";
+  }
+}
+
 rcl_interfaces::msg::SetParametersResult DriverNode::ParametersCallback(const std::vector<rclcpp::Parameter> &parameters) {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
