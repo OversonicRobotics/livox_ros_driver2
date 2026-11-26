@@ -57,7 +57,7 @@
         "z": 0
       },
       "fov_cfg0": {
-        "yaw_start": -1800,
+        "yaw_start": 34200,
         "yaw_stop": 1800,
         "pitch_start": -1000,
         "pitch_stop": 6000
@@ -68,7 +68,7 @@
         "pitch_start": -1000,
         "pitch_stop": 6000
       },
-      "fov_en": 0
+      "fov_en": 1
     },
     {
       "ip": "10.1.8.41",
