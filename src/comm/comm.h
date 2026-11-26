@@ -37,6 +37,8 @@
 #include <map>
 
 #include "lidar_imu_data_queue.h"
+#include "livox_lidar_def.h"
+#include "livox_lidar_api.h"
 
 namespace livox_ros {
 
@@ -121,6 +123,7 @@ typedef enum {
   kConfigScanPattern = 1 << 1,
   kConfigBlindSpot = 1 << 2,
   kConfigDualEmit = 1 << 3,
+  kConfigFovCfg0 = 1 << 4,
   kConfigUnknown
 } LivoxLidarConfigCodeBit;
 
@@ -265,6 +268,8 @@ typedef struct {
   int32_t blind_spot_set;
   int8_t dual_emit_en;
   ExtParameter extrinsic_param;
+  FovCfg fov_cfg0;
+  bool set_fov_cfg0;
   std::string frame_id;
   volatile uint32_t set_bits;
   volatile uint32_t get_bits;
