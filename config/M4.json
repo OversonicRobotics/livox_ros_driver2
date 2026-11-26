@@ -57,16 +57,16 @@
         "z": 0
       },
       "fov_cfg0": {
-        "yaw_start": -18000,
-        "yaw_stop": 18000,
-        "pitch_start": -9000,
-        "pitch_stop": 9000
+        "yaw_start": 0,
+        "yaw_stop": 36000,
+        "pitch_start": -1000,
+        "pitch_stop": 6000
       },
       "fov_cfg1": {
-        "yaw_start": -18000,
-        "yaw_stop": 18000,
-        "pitch_start": -9000,
-        "pitch_stop": 9000
+        "yaw_start": 0,
+        "yaw_stop": 36000,
+        "pitch_start": -1000,
+        "pitch_stop": 6000
       },
       "fov_en": 0
     },
@@ -84,16 +84,16 @@
         "z": 0
       },
       "fov_cfg0": {
-        "yaw_start": -18000,
-        "yaw_stop": 18000,
-        "pitch_start": -9000,
-        "pitch_stop": 9000
+        "yaw_start": 0,
+        "yaw_stop": 36000,
+        "pitch_start": -1000,
+        "pitch_stop": 6000
       },
       "fov_cfg1": {
-        "yaw_start": -18000,
-        "yaw_stop": 18000,
-        "pitch_start": -9000,
-        "pitch_stop": 9000
+        "yaw_start": 0,
+        "yaw_stop": 36000,
+        "pitch_start": -1000,
+        "pitch_stop": 6000
       },
       "fov_en": 0
     }
