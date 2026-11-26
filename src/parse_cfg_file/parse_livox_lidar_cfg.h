@@ -37,7 +37,7 @@
 #include <vector>
 
 namespace livox_ros {
-  
+
 class LivoxLidarConfigParser {
  public:
   explicit LivoxLidarConfigParser(const std::string& path)  : path_(path) {}

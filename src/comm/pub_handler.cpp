@@ -189,7 +189,7 @@ void PubHandler::CheckTimer(uint32_t id) {
     lidar_point.points_num = points_[id].size();
     lidar_point.points = points_[id].data();
     frame_.lidar_num++;
-    
+
     if (frame_.lidar_num != 0) {
       PublishPointCloud();
       frame_.lidar_num = 0;
@@ -312,7 +312,7 @@ void LidarPubHandler::PointCloudProcess(RawPacket & pkt) {
     static bool flag = false;
     if (!flag) {
       std::cout << "error, unsupported protocol type: " << static_cast<int>(pkt.lidar_type) << std::endl;
-      flag = true;      
+      flag = true;
     }
   }
 }
@@ -336,6 +336,8 @@ void LidarPubHandler::LivoxLidarPointCloudProcess(RawPacket & pkt) {
 }
 
 void LidarPubHandler::SetLidarsExtParam(LidarExtParameter lidar_param) {
+  fov_cfg0_ = lidar_param.fov_cfg0;
+  fov_en_ = lidar_param.fov_en;
   if (is_set_extrinsic_params_) {
     return;
   }
@@ -369,6 +371,28 @@ void LidarPubHandler::ProcessCartesianHighPoint(RawPacket & pkt) {
   LivoxLidarCartesianHighRawPoint* raw = (LivoxLidarCartesianHighRawPoint*)pkt.raw_data.data();
   PointXyzlt point = {};
   for (uint32_t i = 0; i < pkt.point_num; i++) {
+    if (raw[i].x == 0 && raw[i].y == 0 && raw[i].z == 0) continue;
+    if (fov_en_ != 0) {
+      double phi_rad = std::atan2(raw[i].y, raw[i].x);
+      if (phi_rad < 0) phi_rad += 2 * PI;
+      int32_t yaw_val = phi_rad * 180.0 / PI * 100;
+      bool valid = false;
+      if (fov_cfg0_.yaw_start <= fov_cfg0_.yaw_stop) {
+        valid = (yaw_val >= fov_cfg0_.yaw_start && yaw_val <= fov_cfg0_.yaw_stop);
+      } else {
+        valid = (yaw_val >= fov_cfg0_.yaw_start || yaw_val <= fov_cfg0_.yaw_stop);
+      }
+
+      double r_xy = std::sqrt(raw[i].x * raw[i].x + raw[i].y * raw[i].y);
+      double pitch_rad = std::atan2(raw[i].z, r_xy);
+      int32_t pitch_val = pitch_rad * 180.0 / PI * 100;
+      if (pitch_val < fov_cfg0_.pitch_start || pitch_val > fov_cfg0_.pitch_stop) {
+        valid = false;
+      }
+
+      if (!valid) continue;
+    }
+
     if (pkt.extrinsic_enable) {
       point.x = raw[i].x / 1000.0;
       point.y = raw[i].y / 1000.0;
@@ -397,6 +421,29 @@ void LidarPubHandler::ProcessCartesianLowPoint(RawPacket & pkt) {
   LivoxLidarCartesianLowRawPoint* raw = (LivoxLidarCartesianLowRawPoint*)pkt.raw_data.data();
   PointXyzlt point = {};
   for (uint32_t i = 0; i < pkt.point_num; i++) {
+    if (raw[i].x == 0 && raw[i].y == 0 && raw[i].z == 0) continue;
+
+    if (fov_en_ != 0) {
+      double phi_rad = std::atan2(raw[i].y, raw[i].x);
+      if (phi_rad < 0) phi_rad += 2 * PI;
+      int32_t yaw_val = phi_rad * 180.0 / PI * 100;
+      bool valid = false;
+      if (fov_cfg0_.yaw_start <= fov_cfg0_.yaw_stop) {
+        valid = (yaw_val >= fov_cfg0_.yaw_start && yaw_val <= fov_cfg0_.yaw_stop);
+      } else {
+        valid = (yaw_val >= fov_cfg0_.yaw_start || yaw_val <= fov_cfg0_.yaw_stop);
+      }
+
+      double r_xy = std::sqrt(raw[i].x * raw[i].x + raw[i].y * raw[i].y);
+      double pitch_rad = std::atan2(raw[i].z, r_xy);
+      int32_t pitch_val = pitch_rad * 180.0 / PI * 100;
+      if (pitch_val < fov_cfg0_.pitch_start || pitch_val > fov_cfg0_.pitch_stop) {
+        valid = false;
+      }
+
+      if (!valid) continue;
+    }
+
     if (pkt.extrinsic_enable) {
       point.x = raw[i].x / 100.0;
       point.y = raw[i].y / 100.0;
@@ -425,6 +472,24 @@ void LidarPubHandler::ProcessSphericalPoint(RawPacket& pkt) {
   LivoxLidarSpherPoint* raw = (LivoxLidarSpherPoint*)pkt.raw_data.data();
   PointXyzlt point = {};
   for (uint32_t i = 0; i < pkt.point_num; i++) {
+    if (raw[i].depth == 0) continue;
+    if (fov_en_ != 0) {
+      int32_t yaw_val = raw[i].phi; // 0 to 36000
+      bool valid = false;
+      if (fov_cfg0_.yaw_start <= fov_cfg0_.yaw_stop) {
+        valid = (yaw_val >= fov_cfg0_.yaw_start && yaw_val <= fov_cfg0_.yaw_stop);
+      } else {
+        valid = (yaw_val >= fov_cfg0_.yaw_start || yaw_val <= fov_cfg0_.yaw_stop);
+      }
+
+      int32_t pitch_val = 9000 - raw[i].theta; // Livox theta is zenith angle. Pitch is 90 - theta.
+      if (pitch_val < fov_cfg0_.pitch_start || pitch_val > fov_cfg0_.pitch_stop) {
+        valid = false;
+      }
+
+      if (!valid) continue;
+    }
+
     double radius = raw[i].depth / 1000.0;
     double theta = raw[i].theta / 100.0 / 180 * PI;
     double phi = raw[i].phi / 100.0 / 180 * PI;

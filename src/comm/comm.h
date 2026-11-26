@@ -82,7 +82,7 @@ constexpr uint32_t kMaxBufferSize = 0x8000;  // 32k bytes
 /** Device Line Number **/
 const uint8_t kLineNumberDefault = 1;
 const uint8_t kLineNumberMid360 = 4;
-const uint8_t kLineNumberHAP = 6;    
+const uint8_t kLineNumberHAP = 6;
 
 // SDK related
 typedef enum {
@@ -237,6 +237,8 @@ typedef struct {
   LidarProtoType lidar_type;
   uint32_t handle;
   ExtParameter param;
+  FovCfg fov_cfg0;
+  uint8_t fov_en;
 } LidarExtParameter;
 
 /** Configuration in json config file for livox lidar */

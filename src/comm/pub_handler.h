@@ -60,6 +60,8 @@ class LidarPubHandler {
   void ProcessCartesianLowPoint(RawPacket & pkt);
   void ProcessSphericalPoint(RawPacket & pkt);
   std::vector<PointXyzlt> points_clouds_;
+  FovCfg fov_cfg0_;
+  uint8_t fov_en_;
   ExtParameterDetailed extrinsic_ = {
     {0, 0, 0},
     {

@@ -165,6 +165,8 @@ bool LdsLidar::InitLivoxLidar() {
       lidar_param.param.y     = config.extrinsic_param.y;
       lidar_param.param.z     = config.extrinsic_param.z;
     }
+    lidar_param.fov_cfg0 = config.fov_cfg0;
+    lidar_param.fov_en = config.fov_en;
     pub_handler().AddLidarsExtParam(lidar_param);
   }
 

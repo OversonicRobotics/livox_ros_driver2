@@ -31,7 +31,7 @@
 #include "comm/comm.h"
 
 namespace livox_ros {
-  
+
 inline static bool IsPowerOf2(uint32_t size) {
   return (size != 0) && ((size & (size - 1)) == 0);
 }

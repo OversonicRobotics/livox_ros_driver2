@@ -81,16 +81,16 @@ void LivoxLidarCallback::LidarInfoChangeCallback(const uint32_t handle,
                   << config.blind_spot_set << std::endl;
       }
       if (config.set_fov_cfg0) {
-        lidar_device->livox_config.set_bits |= kConfigFovCfg0;
-        SetLivoxLidarFovCfg0(handle, const_cast<FovCfg*>(&config.fov_cfg0),
-                             LivoxLidarCallback::SetFovCfg0Callback, lds_lidar);
-        std::cout << "set fov_cfg0, handle: " << handle << std::endl;
+        // SOFTWARE FOV INSTEAD OF HARDWARE
+        // lidar_device->livox_config.set_bits |= kConfigFovCfg0;
+        // SetLivoxLidarFovCfg0(handle, const_cast<FovCfg*>(&config.fov_cfg0), LivoxLidarCallback::SetFovCfg0Callback, lds_lidar);
+        std::cout << "set fov_cfg0 (software), handle: " << handle << std::endl;
       }
       if (config.set_fov_cfg1) {
-        lidar_device->livox_config.set_bits |= kConfigFovCfg1;
-        SetLivoxLidarFovCfg1(handle, const_cast<FovCfg*>(&config.fov_cfg1),
-                             LivoxLidarCallback::SetFovCfg1Callback, lds_lidar);
-        std::cout << "set fov_cfg1, handle: " << handle << std::endl;
+        // SOFTWARE FOV INSTEAD OF HARDWARE
+        // lidar_device->livox_config.set_bits |= kConfigFovCfg1;
+        // SetLivoxLidarFovCfg1(handle, const_cast<FovCfg*>(&config.fov_cfg1), LivoxLidarCallback::SetFovCfg1Callback, lds_lidar);
+        std::cout << "set fov_cfg1 (software), handle: " << handle << std::endl;
       }
       if (config.dual_emit_en != -1) {
         lidar_device->livox_config.set_bits |= kConfigDualEmit;
@@ -103,8 +103,9 @@ void LivoxLidarCallback::LidarInfoChangeCallback(const uint32_t handle,
 
     // enable fov
     if (config.set_fov_en) {
-        EnableLivoxLidarFov(handle, config.fov_en, LivoxLidarCallback::EnableFovCallback, lds_lidar);
-        std::cout << "enable fov, handle: " << handle << ", fov_en: " << (int)config.fov_en << std::endl;
+        // ALWAYS DISABLE HARDWARE FOV
+        EnableLivoxLidarFov(handle, 0, LivoxLidarCallback::EnableFovCallback, lds_lidar);
+        std::cout << "FORCE DISABLE hardware fov, handle: " << handle << std::endl;
     }
 
     // set extrinsic params into lidar
