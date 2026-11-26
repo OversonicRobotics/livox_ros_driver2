@@ -115,6 +115,24 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
     } else {
       user_config.set_fov_cfg0 = false;
     }
+    if (config.HasMember("fov_cfg1") && config["fov_cfg1"].IsObject()) {
+      auto& fov = config["fov_cfg1"];
+      user_config.fov_cfg1.yaw_start = fov.HasMember("yaw_start") ? fov["yaw_start"].GetInt() : 0;
+      user_config.fov_cfg1.yaw_stop = fov.HasMember("yaw_stop") ? fov["yaw_stop"].GetInt() : 0;
+      user_config.fov_cfg1.pitch_start = fov.HasMember("pitch_start") ? fov["pitch_start"].GetInt() : 0;
+      user_config.fov_cfg1.pitch_stop = fov.HasMember("pitch_stop") ? fov["pitch_stop"].GetInt() : 0;
+      user_config.set_fov_cfg1 = true;
+    } else {
+      user_config.set_fov_cfg1 = false;
+    }
+    
+    if (config.HasMember("fov_en")) {
+      user_config.fov_en = static_cast<uint8_t>(config["fov_en"].GetInt());
+      user_config.set_fov_en = true;
+    } else {
+      user_config.set_fov_en = false;
+    }
+    
     user_config.set_bits = 0;
     user_config.get_bits = 0;
 

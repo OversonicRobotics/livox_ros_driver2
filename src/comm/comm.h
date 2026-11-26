@@ -124,6 +124,7 @@ typedef enum {
   kConfigBlindSpot = 1 << 2,
   kConfigDualEmit = 1 << 3,
   kConfigFovCfg0 = 1 << 4,
+  kConfigFovCfg1 = 1 << 5,
   kConfigUnknown
 } LivoxLidarConfigCodeBit;
 
@@ -270,6 +271,10 @@ typedef struct {
   ExtParameter extrinsic_param;
   FovCfg fov_cfg0;
   bool set_fov_cfg0;
+  FovCfg fov_cfg1;
+  bool set_fov_cfg1;
+  uint8_t fov_en;
+  bool set_fov_en;
   std::string frame_id;
   volatile uint32_t set_bits;
   volatile uint32_t get_bits;
