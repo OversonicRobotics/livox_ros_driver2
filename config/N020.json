@@ -1,75 +1,101 @@
 {
-  "lidar_summary_info" : {
+  "lidar_summary_info": {
     "lidar_type": 8
   },
   "MID360": {
-    "lidar_net_info" : {
+    "lidar_net_info": {
       "cmd_data_port": 56100,
       "push_msg_port": 56200,
       "point_data_port": 56300,
       "imu_data_port": 56400,
       "log_data_port": 56500
     },
-    "host_net_info" : {
-      "cmd_data_ip" : "10.1.8.150",
+    "host_net_info": {
+      "cmd_data_ip": "10.1.8.150",
       "cmd_data_port": 56101,
       "push_msg_ip": "10.1.8.150",
       "push_msg_port": 56201,
       "point_data_ip": "10.1.8.150",
       "point_data_port": 56301,
-      "imu_data_ip" : "10.1.8.150",
+      "imu_data_ip": "10.1.8.150",
       "imu_data_port": 56401,
-      "log_data_ip" : "",
+      "log_data_ip": "",
       "log_data_port": 56501
     }
   },
   "Mid360s": {
-    "lidar_net_info" : {
-      "cmd_data_port"  : 56100,
-      "push_msg_port"  : 56200,
+    "lidar_net_info": {
+      "cmd_data_port": 56100,
+      "push_msg_port": 56200,
       "point_data_port": 56300,
-      "imu_data_port"  : 56400,
-      "log_data_port"  : 56500
+      "imu_data_port": 56400,
+      "log_data_port": 56500
     },
-    "host_net_info" : [
+    "host_net_info": [
       {
-        "host_ip"        : "10.1.8.150",
-        "cmd_data_port"  : 56101,
-        "push_msg_port"  : 56201,
+        "host_ip": "10.1.8.150",
+        "cmd_data_port": 56101,
+        "push_msg_port": 56201,
         "point_data_port": 56301,
-        "imu_data_port"  : 56401,
-        "log_data_port"  : 56501
+        "imu_data_port": 56401,
+        "log_data_port": 56501
       }
     ]
   },
-  "lidar_configs" : [
+  "lidar_configs": [
     {
-      "ip" : "10.1.8.40",
-      "pcl_data_type" : 1,
-      "pattern_mode" : 0,
-      "frame_id" : "laser_frame_F3D",
-      "extrinsic_parameter" : {
+      "ip": "10.1.8.40",
+      "pcl_data_type": 1,
+      "pattern_mode": 0,
+      "frame_id": "laser_frame_F3D",
+      "extrinsic_parameter": {
         "roll": 0.0,
         "pitch": 0.0,
         "yaw": 0.0,
         "x": 0,
         "y": 0,
         "z": 0
-      }
+      },
+      "fov_cfg0": {
+        "yaw_start": -18000,
+        "yaw_stop": 18000,
+        "pitch_start": -9000,
+        "pitch_stop": 9000
+      },
+      "fov_cfg1": {
+        "yaw_start": -18000,
+        "yaw_stop": 18000,
+        "pitch_start": -9000,
+        "pitch_stop": 9000
+      },
+      "fov_en": 0
     },
     {
-      "ip" : "10.1.8.41",
-      "pcl_data_type" : 1,
-      "pattern_mode" : 0,
-      "frame_id" : "laser_frame_F3D",
-      "extrinsic_parameter" : {
+      "ip": "10.1.8.41",
+      "pcl_data_type": 1,
+      "pattern_mode": 0,
+      "frame_id": "laser_frame_F3D",
+      "extrinsic_parameter": {
         "roll": 162.256,
         "pitch": 86.333,
         "yaw": -18.569,
         "x": -455,
         "y": 10,
         "z": -476
-      }
+      },
+      "fov_cfg0": {
+        "yaw_start": -18000,
+        "yaw_stop": 18000,
+        "pitch_start": -9000,
+        "pitch_stop": 9000
+      },
+      "fov_cfg1": {
+        "yaw_start": -18000,
+        "yaw_stop": 18000,
+        "pitch_start": -9000,
+        "pitch_stop": 9000
+      },
+      "fov_en": 0
     }
   ]
 }
