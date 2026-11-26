@@ -43,17 +43,12 @@ class DriverNode final : public rclcpp::Node {
  private:
   void PointCloudDataPollThread();
   void ImuDataPollThread();
-  void SetFovCallback(const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
-                      std::shared_ptr<std_srvs::srv::SetBool::Response> response);
-  rcl_interfaces::msg::SetParametersResult ParametersCallback(const std::vector<rclcpp::Parameter> &parameters);
 
   std::unique_ptr<Lddc> lddc_ptr_;
-  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr set_fov_service_;
   std::shared_ptr<std::thread> pointclouddata_poll_thread_;
   std::shared_ptr<std::thread> imudata_poll_thread_;
   std::shared_future<void> future_;
   std::promise<void> exit_signal_;
-  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_callback_handle_;
 };
 
 } // namespace livox_ros

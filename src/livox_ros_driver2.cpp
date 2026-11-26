@@ -105,14 +105,6 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
 
   pointclouddata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::PointCloudDataPollThread, this);
   imudata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::ImuDataPollThread, this);
-
-  set_fov_service_ = this->create_service<std_srvs::srv::SetBool>(
-    "livox/set_fov",
-    std::bind(&DriverNode::SetFovCallback, this, std::placeholders::_1, std::placeholders::_2));
-
-  this->declare_parameter("fov_en", 0);
-  param_callback_handle_ = this->add_on_set_parameters_callback(
-      std::bind(&DriverNode::ParametersCallback, this, std::placeholders::_1));
 }
 
 }  // namespace livox_ros

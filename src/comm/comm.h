@@ -273,8 +273,6 @@ typedef struct {
   ExtParameter extrinsic_param;
   FovCfg fov_cfg0;
   bool set_fov_cfg0;
-  FovCfg fov_cfg1;
-  bool set_fov_cfg1;
   uint8_t fov_en;
   bool set_fov_en;
   std::string frame_id;
