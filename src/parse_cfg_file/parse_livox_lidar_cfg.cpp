@@ -111,6 +111,7 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
       user_config.fov_cfg0.yaw_stop = fov.HasMember("yaw_stop") ? fov["yaw_stop"].GetInt() : 0;
       user_config.fov_cfg0.pitch_start = fov.HasMember("pitch_start") ? fov["pitch_start"].GetInt() : 0;
       user_config.fov_cfg0.pitch_stop = fov.HasMember("pitch_stop") ? fov["pitch_stop"].GetInt() : 0;
+      user_config.fov_cfg0.rsvd = 0;
       user_config.set_fov_cfg0 = true;
     } else {
       user_config.set_fov_cfg0 = false;
