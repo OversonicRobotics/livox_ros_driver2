@@ -130,7 +130,12 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
       user_config.fov_en = static_cast<uint8_t>(config["fov_en"].GetInt());
       user_config.set_fov_en = true;
     } else {
-      user_config.set_fov_en = false;
+      if (!user_config.set_fov_cfg0 && !user_config.set_fov_cfg1) {
+        user_config.fov_en = 0;
+        user_config.set_fov_en = true;
+      } else {
+        user_config.set_fov_en = false;
+      }
     }
     
     user_config.set_bits = 0;
