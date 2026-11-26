@@ -25,6 +25,9 @@
 #include "driver_node.h"
 #include "lddc.h"
 #include "comm/pub_handler.h"
+#include "call_back/livox_lidar_callback.h"
+#include "livox_lidar_api.h"
+#include "lds_lidar.h"
 
 namespace livox_ros {
 
@@ -47,6 +50,30 @@ DriverNode::~DriverNode() {
   if (imudata_poll_thread_) imudata_poll_thread_->join();
 
   std::exit(0);
+}
+
+
+rcl_interfaces::msg::SetParametersResult DriverNode::ParametersCallback(const std::vector<rclcpp::Parameter> &parameters) {
+  rcl_interfaces::msg::SetParametersResult result;
+  result.successful = true;
+  result.reason = "success";
+
+  for (const auto &param : parameters) {
+    if (param.get_name() == "fov_en") {
+      int fov_en = param.as_int();
+      RCLCPP_INFO(this->get_logger(), "Runtime parameter update: fov_en = %d", fov_en);
+      if (lddc_ptr_ && lddc_ptr_->lds_) {
+        LdsLidar* lds = static_cast<LdsLidar*>(lddc_ptr_->lds_);
+        for (int i = 0; i < kMaxSourceLidar; ++i) {
+          LidarDevice* lidar = &lds->lidars_[i];
+          if (lidar->connect_state == kConnectStateSampling) {
+            EnableLivoxLidarFov(lidar->handle, static_cast<uint8_t>(fov_en), LivoxLidarCallback::EnableFovCallback, lds);
+          }
+        }
+      }
+    }
+  }
+  return result;
 }
 
 } // namespace livox_ros
