@@ -107,10 +107,10 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
     }
     if (config.HasMember("fov_cfg0") && config["fov_cfg0"].IsObject()) {
       auto& fov = config["fov_cfg0"];
-      user_config.fov_cfg0.yaw_start = fov.HasMember("yaw_start") ? (fov["yaw_start"].IsDouble() ? fov["yaw_start"].GetDouble() * 100 : fov["yaw_start"].GetInt()) : 0;
-      user_config.fov_cfg0.yaw_stop = fov.HasMember("yaw_stop") ? (fov["yaw_stop"].IsDouble() ? fov["yaw_stop"].GetDouble() * 100 : fov["yaw_stop"].GetInt()) : 0;
-      user_config.fov_cfg0.pitch_start = fov.HasMember("pitch_start") ? (fov["pitch_start"].IsDouble() ? fov["pitch_start"].GetDouble() * 100 : fov["pitch_start"].GetInt()) : 0;
-      user_config.fov_cfg0.pitch_stop = fov.HasMember("pitch_stop") ? (fov["pitch_stop"].IsDouble() ? fov["pitch_stop"].GetDouble() * 100 : fov["pitch_stop"].GetInt()) : 0;
+      user_config.fov_cfg0.yaw_start = fov.HasMember("yaw_start") ? (fov["yaw_start"].IsNumber() ? fov["yaw_start"].GetDouble() * 100 : 0) : 0;
+      user_config.fov_cfg0.yaw_stop = fov.HasMember("yaw_stop") ? (fov["yaw_stop"].IsNumber() ? fov["yaw_stop"].GetDouble() * 100 : 0) : 0;
+      user_config.fov_cfg0.pitch_start = fov.HasMember("pitch_start") ? (fov["pitch_start"].IsNumber() ? fov["pitch_start"].GetDouble() * 100 : 0) : 0;
+      user_config.fov_cfg0.pitch_stop = fov.HasMember("pitch_stop") ? (fov["pitch_stop"].IsNumber() ? fov["pitch_stop"].GetDouble() * 100 : 0) : 0;
       user_config.fov_cfg0.rsvd = 0;
       user_config.set_fov_cfg0 = true;
     } else {
@@ -118,10 +118,10 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
     }
     if (config.HasMember("fov_cfg1") && config["fov_cfg1"].IsObject()) {
       auto& fov = config["fov_cfg1"];
-      user_config.fov_cfg1.yaw_start = fov.HasMember("yaw_start") ? (fov["yaw_start"].IsDouble() ? fov["yaw_start"].GetDouble() * 100 : fov["yaw_start"].GetInt()) : 0;
-      user_config.fov_cfg1.yaw_stop = fov.HasMember("yaw_stop") ? (fov["yaw_stop"].IsDouble() ? fov["yaw_stop"].GetDouble() * 100 : fov["yaw_stop"].GetInt()) : 0;
-      user_config.fov_cfg1.pitch_start = fov.HasMember("pitch_start") ? (fov["pitch_start"].IsDouble() ? fov["pitch_start"].GetDouble() * 100 : fov["pitch_start"].GetInt()) : 0;
-      user_config.fov_cfg1.pitch_stop = fov.HasMember("pitch_stop") ? (fov["pitch_stop"].IsDouble() ? fov["pitch_stop"].GetDouble() * 100 : fov["pitch_stop"].GetInt()) : 0;
+      user_config.fov_cfg1.yaw_start = fov.HasMember("yaw_start") ? (fov["yaw_start"].IsNumber() ? fov["yaw_start"].GetDouble() * 100 : 0) : 0;
+      user_config.fov_cfg1.yaw_stop = fov.HasMember("yaw_stop") ? (fov["yaw_stop"].IsNumber() ? fov["yaw_stop"].GetDouble() * 100 : 0) : 0;
+      user_config.fov_cfg1.pitch_start = fov.HasMember("pitch_start") ? (fov["pitch_start"].IsNumber() ? fov["pitch_start"].GetDouble() * 100 : 0) : 0;
+      user_config.fov_cfg1.pitch_stop = fov.HasMember("pitch_stop") ? (fov["pitch_stop"].IsNumber() ? fov["pitch_stop"].GetDouble() * 100 : 0) : 0;
       user_config.set_fov_cfg1 = true;
     } else {
       user_config.set_fov_cfg1 = false;
