@@ -85,7 +85,8 @@ void LivoxLidarCallback::LidarInfoChangeCallback(const uint32_t handle,
         // lidar_device->livox_config.set_bits |= kConfigFovCfg0;
         // SetLivoxLidarFovCfg0(handle, const_cast<FovCfg*>(&config.fov_cfg0), LivoxLidarCallback::SetFovCfg0Callback, lds_lidar);
         std::cout << "set fov_cfg0 (software), handle: " << handle << std::endl;
-      }      if (config.dual_emit_en != -1) {
+      }
+      if (config.dual_emit_en != -1) {
         lidar_device->livox_config.set_bits |= kConfigDualEmit;
         SetLivoxLidarDualEmit(handle, (config.dual_emit_en == 0 ? false : true),
                               LivoxLidarCallback::SetDualEmitCallback, lds_lidar);
@@ -233,38 +234,6 @@ void LivoxLidarCallback::SetBlindSpotCallback(livox_status status, uint32_t hand
   return;
 }
 
-void LivoxLidarCallback::SetFovCfg0Callback(livox_status status, uint32_t handle,
-                                             LivoxLidarAsyncControlResponse *response,
-                                             void *client_data) {
-  LidarDevice* lidar_device = GetLidarDevice(handle, client_data);
-  if (lidar_device == nullptr) {
-    std::cout << "failed to set fov_cfg0 since no lidar device found, handle: "
-              << handle << std::endl;
-    return;
-  }
-  LdsLidar* lds_lidar = static_cast<LdsLidar*>(client_data);
-
-  if (status == kLivoxLidarStatusSuccess) {
-    std::lock_guard<std::mutex> lock(lds_lidar->config_mutex_);
-    lidar_device->livox_config.set_bits &= ~((uint32_t)(kConfigFovCfg0));
-    if (!lidar_device->livox_config.set_bits) {
-      lidar_device->connect_state = kConnectStateSampling;
-    }
-    std::cout << "successfully set fov_cfg0, handle: " << handle
-              << ", set_bit: " << lidar_device->livox_config.set_bits << std::endl;
-  } else if (status == kLivoxLidarStatusTimeout) {
-    const UserLivoxLidarConfig& config = lidar_device->livox_config;
-    SetLivoxLidarFovCfg0(handle, const_cast<FovCfg*>(&config.fov_cfg0),
-                         LivoxLidarCallback::SetFovCfg0Callback, client_data);
-    std::cout << "set fov_cfg0 timeout, handle: " << handle
-              << ", try again..." << std::endl;
-  } else {
-    std::cout << "failed to set fov_cfg0, handle: " << handle
-              << ", return code: " << response->ret_code
-              << ", error key: " << response->error_key << std::endl;
-  }
-  return;
-}
 void LivoxLidarCallback::EnableFovCallback(livox_status status, uint32_t handle,
                                              LivoxLidarAsyncControlResponse *response,
                                              void *client_data) {

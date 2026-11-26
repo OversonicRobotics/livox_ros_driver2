@@ -115,17 +115,29 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
       user_config.set_fov_cfg0 = true;
     } else {
       user_config.set_fov_cfg0 = false;
+      user_config.fov_cfg0.yaw_start = 0;
+      user_config.fov_cfg0.yaw_stop = 0;
+      user_config.fov_cfg0.pitch_start = 0;
+      user_config.fov_cfg0.pitch_stop = 0;
+      user_config.fov_cfg0.rsvd = 0;
     }
 
     if (config.HasMember("fov_en")) {
       user_config.fov_en = static_cast<uint8_t>(config["fov_en"].GetInt());
       user_config.set_fov_en = true;
+
+      if (!user_config.set_fov_cfg0 && user_config.fov_en != 0) {
+        std::cout << "Warning: fov_en is set to " << (int)user_config.fov_en
+                  << " but fov_cfg0 is missing. Forcing fov_en to 0 to prevent pointcloud dropping." << std::endl;
+        user_config.fov_en = 0;
+      }
     } else {
       if (!user_config.set_fov_cfg0) {
         user_config.fov_en = 0;
         user_config.set_fov_en = true;
       } else {
-        user_config.set_fov_en = false;
+        user_config.fov_en = 1; // enable software fov by default if fov_cfg0 is provided but fov_en missing
+        user_config.set_fov_en = true;
       }
     }
 

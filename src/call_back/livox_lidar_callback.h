@@ -52,8 +52,7 @@ class LivoxLidarCallback {
   static void SetBlindSpotCallback(livox_status status, uint32_t handle,
                                    LivoxLidarAsyncControlResponse *response,
                                    void *client_data);
-  static void SetFovCfg0Callback(livox_status status, uint32_t handle,
-                                 LivoxLidarAsyncControlResponse *response, void *client_data);  static void EnableFovCallback(livox_status status, uint32_t handle,
+  static void EnableFovCallback(livox_status status, uint32_t handle,
                                  LivoxLidarAsyncControlResponse *response, void *client_data);
   static void SetDualEmitCallback(livox_status status, uint32_t handle,
                                   LivoxLidarAsyncControlResponse *response,

@@ -278,7 +278,13 @@ uint64_t PubHandler::GetEthPacketTimestamp(uint8_t timestamp_type, uint8_t* time
 
 /*******************************/
 /*  LidarPubHandler Definitions*/
-LidarPubHandler::LidarPubHandler() : is_set_extrinsic_params_(false) {}
+LidarPubHandler::LidarPubHandler() : fov_en_(0), is_set_extrinsic_params_(false) {
+  fov_cfg0_.yaw_start = 0;
+  fov_cfg0_.yaw_stop = 0;
+  fov_cfg0_.pitch_start = 0;
+  fov_cfg0_.pitch_stop = 0;
+  fov_cfg0_.rsvd = 0;
+}
 
 uint64_t LidarPubHandler::GetLidarBaseTime() {
   if (points_clouds_.empty()) {
@@ -383,7 +389,7 @@ void LidarPubHandler::ProcessCartesianHighPoint(RawPacket & pkt) {
         valid = (yaw_val >= fov_cfg0_.yaw_start || yaw_val <= fov_cfg0_.yaw_stop);
       }
 
-      double r_xy = std::sqrt(raw[i].x * raw[i].x + raw[i].y * raw[i].y);
+      double r_xy = std::hypot(static_cast<double>(raw[i].x), static_cast<double>(raw[i].y));
       double pitch_rad = std::atan2(raw[i].z, r_xy);
       int32_t pitch_val = pitch_rad * 180.0 / PI * 100;
       if (pitch_val < fov_cfg0_.pitch_start || pitch_val > fov_cfg0_.pitch_stop) {
@@ -434,7 +440,7 @@ void LidarPubHandler::ProcessCartesianLowPoint(RawPacket & pkt) {
         valid = (yaw_val >= fov_cfg0_.yaw_start || yaw_val <= fov_cfg0_.yaw_stop);
       }
 
-      double r_xy = std::sqrt(raw[i].x * raw[i].x + raw[i].y * raw[i].y);
+      double r_xy = std::hypot(static_cast<double>(raw[i].x), static_cast<double>(raw[i].y));
       double pitch_rad = std::atan2(raw[i].z, r_xy);
       int32_t pitch_val = pitch_rad * 180.0 / PI * 100;
       if (pitch_val < fov_cfg0_.pitch_start || pitch_val > fov_cfg0_.pitch_stop) {
