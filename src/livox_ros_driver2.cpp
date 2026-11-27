@@ -25,6 +25,8 @@
 #include <iostream>
 #include <chrono>
 #include <vector>
+#include <algorithm>
+#include <stdexcept>
 #include <csignal>
 #include <thread>
 
@@ -88,19 +90,36 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
     LdsLidar *read_lidar = LdsLidar::GetInstance(publish_freq);
     lddc_ptr_->RegisterLds(static_cast<Lds *>(read_lidar));
 
+    double fov_yaw_start = -10000.0, fov_yaw_stop = -10000.0;
+    double fov_pitch_start = -10000.0, fov_pitch_stop = -10000.0;
+    this->declare_parameter("fov_yaw_start", fov_yaw_start);
+    this->declare_parameter("fov_yaw_stop", fov_yaw_stop);
+    this->declare_parameter("fov_pitch_start", fov_pitch_start);
+    this->declare_parameter("fov_pitch_stop", fov_pitch_stop);
+    this->get_parameter("fov_yaw_start", fov_yaw_start);
+    this->get_parameter("fov_yaw_stop", fov_yaw_stop);
+    this->get_parameter("fov_pitch_start", fov_pitch_start);
+    this->get_parameter("fov_pitch_stop", fov_pitch_stop);
+    if (fov_yaw_start > -9999.0 && fov_yaw_stop > -9999.0 && fov_pitch_start > -9999.0 && fov_pitch_stop > -9999.0) {
+      read_lidar->SetGlobalFov(fov_yaw_start, fov_yaw_stop, fov_pitch_start, fov_pitch_stop);
+      DRIVER_INFO(*this, "Global FOV overriding enabled: yaw[%.2f, %.2f] pitch[%.2f, %.2f]", fov_yaw_start, fov_yaw_stop, fov_pitch_start, fov_pitch_stop);
+    }
+
     if ((read_lidar->InitLdsLidar(user_config_path))) {
       DRIVER_INFO(*this, "Init lds lidar success!");
     } else {
       DRIVER_ERROR(*this, "Init lds lidar fail!");
+      throw std::runtime_error("Init lds lidar fail!");
     }
 
     if (!lddc_ptr_->ValidateFrameIds()) {
       pub_handler().Uninit();
       if (lddc_ptr_ && lddc_ptr_->lds_) lddc_ptr_->lds_->RequestExit();
-      std::exit(0);
+      throw std::runtime_error("Lidar Frame IDs validation failed. Set the same frame_id for all lidars if merge_pointcloud is true.");
     }
   } else {
     DRIVER_ERROR(*this, "Invalid data src (%d), please check the launch file", data_src);
+    throw std::runtime_error("Invalid data src");
   }
 
   pointclouddata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::PointCloudDataPollThread, this);
@@ -114,8 +133,10 @@ RCLCPP_COMPONENTS_REGISTER_NODE(livox_ros::DriverNode)
 
 void DriverNode::PointCloudDataPollThread()
 {
+  if (future_.wait_for(std::chrono::seconds(3)) != std::future_status::timeout) {
+    return;
+  }
   std::future_status status;
-  std::this_thread::sleep_for(std::chrono::seconds(3));
   do {
     lddc_ptr_->DistributePointCloudData();
     status = future_.wait_for(std::chrono::microseconds(0));
@@ -124,8 +145,10 @@ void DriverNode::PointCloudDataPollThread()
 
 void DriverNode::ImuDataPollThread()
 {
+  if (future_.wait_for(std::chrono::seconds(3)) != std::future_status::timeout) {
+    return;
+  }
   std::future_status status;
-  std::this_thread::sleep_for(std::chrono::seconds(3));
   do {
     lddc_ptr_->DistributeImuData();
     status = future_.wait_for(std::chrono::microseconds(0));
