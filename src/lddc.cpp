@@ -31,6 +31,7 @@
 #include <iomanip>
 #include <math.h>
 #include <stdint.h>
+#include <algorithm>
 
 #include "include/ros2_headers.h"
 
@@ -622,32 +623,66 @@ std::shared_ptr<rclcpp::PublisherBase> Lddc::GetCurrentImuPublisher(uint8_t hand
 PointCloud2 Lddc::MergeMessages(const std::vector<PointCloud2>& buffer) {
   if (buffer.empty()) return PointCloud2();
 
-  PointCloud2 merged = buffer[0];
-  
-  rclcpp::Time min_stamp = buffer[0].header.stamp;
-  for (size_t i = 1; i < buffer.size(); ++i) {
-    if (rclcpp::Time(buffer[i].header.stamp) < min_stamp) {
-      min_stamp = buffer[i].header.stamp;
+  auto cmp = [](const LivoxPointXyzrtlt& a, const LivoxPointXyzrtlt& b) {
+    return a.timestamp < b.timestamp;
+  };
+
+  if (buffer.size() == 1) {
+    PointCloud2 single = buffer[0];
+    const size_t n = single.data.size() / sizeof(LivoxPointXyzrtlt);
+    auto* pts = reinterpret_cast<LivoxPointXyzrtlt*>(single.data.data());
+    if (!std::is_sorted(pts, pts + n, cmp)) {
+      std::sort(pts, pts + n, cmp);
     }
+    return single;
+  }
+
+  PointCloud2 merged;
+  merged.header = buffer[0].header;
+  merged.height = buffer[0].height;
+  merged.fields = buffer[0].fields;
+  merged.is_bigendian = buffer[0].is_bigendian;
+  merged.point_step = buffer[0].point_step;
+  merged.is_dense = buffer[0].is_dense;
+
+  rclcpp::Time min_stamp = buffer[0].header.stamp;
+  size_t total_data_size = 0;
+  uint32_t total_width = 0;
+  for (const auto& cloud : buffer) {
+    if (rclcpp::Time(cloud.header.stamp) < min_stamp) {
+      min_stamp = cloud.header.stamp;
+    }
+    total_data_size += cloud.data.size();
+    total_width += cloud.width;
   }
   merged.header.stamp = min_stamp;
+  merged.width = total_width;
+  merged.row_step = merged.width * merged.point_step;
+  merged.data.resize(total_data_size);
 
-  merged.width = 0;
-  merged.row_step = 0;
-  merged.data.clear();
+  auto* dst = reinterpret_cast<LivoxPointXyzrtlt*>(merged.data.data());
+  const size_t total_points = total_data_size / sizeof(LivoxPointXyzrtlt);
 
-  size_t total_data_size = 0;
-  for (const auto& cloud : buffer) {
-    total_data_size += cloud.data.size();
+  if (buffer.size() == 2) {
+    const auto* p0 = reinterpret_cast<const LivoxPointXyzrtlt*>(buffer[0].data.data());
+    const size_t n0 = buffer[0].data.size() / sizeof(LivoxPointXyzrtlt);
+    const auto* p1 = reinterpret_cast<const LivoxPointXyzrtlt*>(buffer[1].data.data());
+    const size_t n1 = buffer[1].data.size() / sizeof(LivoxPointXyzrtlt);
+
+    if (std::is_sorted(p0, p0 + n0, cmp) && std::is_sorted(p1, p1 + n1, cmp)) {
+      std::merge(p0, p0 + n0, p1, p1 + n1, dst, cmp);
+      return merged;
+    }
   }
-  merged.data.reserve(total_data_size);
 
+  size_t offset = 0;
   for (const auto& cloud : buffer) {
-    merged.width += cloud.width;
-    merged.row_step += cloud.row_step;
-    merged.data.insert(merged.data.end(), cloud.data.begin(), cloud.data.end());
+    if (!cloud.data.empty()) {
+      memcpy(merged.data.data() + offset, cloud.data.data(), cloud.data.size());
+      offset += cloud.data.size();
+    }
   }
-
+  std::sort(dst, dst + total_points, cmp);
   return merged;
 }
 
@@ -689,6 +724,21 @@ CustomMsg Lddc::MergeMessages(const std::vector<CustomMsg>& buffer) {
     }
 
     merged.point_num += msg.point_num;
+  }
+
+  auto cmp = [](const CustomPoint& a, const CustomPoint& b) {
+    return a.offset_time < b.offset_time;
+  };
+  if (buffer.size() == 2) {
+    auto mid = merged.points.begin() + buffer[0].points.size();
+    if (std::is_sorted(merged.points.begin(), mid, cmp) &&
+        std::is_sorted(mid, merged.points.end(), cmp)) {
+      std::inplace_merge(merged.points.begin(), mid, merged.points.end(), cmp);
+      return merged;
+    }
+  }
+  if (!std::is_sorted(merged.points.begin(), merged.points.end(), cmp)) {
+    std::sort(merged.points.begin(), merged.points.end(), cmp);
   }
 
   return merged;

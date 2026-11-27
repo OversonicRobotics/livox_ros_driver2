@@ -440,6 +440,7 @@ void LidarPubHandler::ProcessCartesianHighPoint(RawPacket & pkt) {
     }
 
     if (raw[i].x == 0 && raw[i].y == 0 && raw[i].z == 0) continue;
+    if ((raw[i].tag & 0x30) != 0x10 && (raw[i].tag & 0x30) != 0x00) continue;
     if (fov_en_ != 0) {
       double phi_rad = std::atan2(raw[i].y, raw[i].x);
       if (phi_rad < 0) phi_rad += 2 * PI;
@@ -499,6 +500,7 @@ void LidarPubHandler::ProcessCartesianLowPoint(RawPacket & pkt) {
     }
 
     if (raw[i].x == 0 && raw[i].y == 0 && raw[i].z == 0) continue;
+    if ((raw[i].tag & 0x30) != 0x10 && (raw[i].tag & 0x30) != 0x00) continue;
 
     if (fov_en_ != 0) {
       double phi_rad = std::atan2(raw[i].y, raw[i].x);
@@ -559,6 +561,7 @@ void LidarPubHandler::ProcessSphericalPoint(RawPacket& pkt) {
     }
 
     if (raw[i].depth == 0) continue;
+    if ((raw[i].tag & 0x30) != 0x10 && (raw[i].tag & 0x30) != 0x00) continue;
     if (fov_en_ != 0) {
       int32_t yaw_val = raw[i].phi; // 0 to 36000
       bool valid = false;
