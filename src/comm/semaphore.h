@@ -26,6 +26,7 @@
 #define LIVOX_ROS_DRIVER_SEMAPHORE_H_
 
 #include <mutex>
+#include <atomic>
 #include <condition_variable>
 
 namespace livox_ros {
@@ -37,13 +38,13 @@ class Semaphore {
   void Signal();
   void Wait();
   int GetCount() {
-    return count_;
+    return count_.load();
   }
 
  private:
   std::mutex mutex_;
   std::condition_variable cv_;
-  volatile int count_;
+  std::atomic<int> count_;
 };
 
 } // namespace livox_ros

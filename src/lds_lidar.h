@@ -53,6 +53,20 @@ class LdsLidar final : public Lds {
   bool Start();
 
   int DeInitLdsLidar(void);
+  
+  void SetGlobalFov(double yaw_start, double yaw_stop, double pitch_start, double pitch_stop) {
+    global_fov_en_ = true;
+    global_yaw_start_ = yaw_start * 100.0;
+    global_yaw_stop_ = yaw_stop * 100.0;
+    global_pitch_start_ = pitch_start * 100.0;
+    global_pitch_stop_ = pitch_stop * 100.0;
+  }
+  bool global_fov_en_ = false;
+  int32_t global_yaw_start_ = 0;
+  int32_t global_yaw_stop_ = 0;
+  int32_t global_pitch_start_ = 0;
+  int32_t global_pitch_stop_ = 0;
+
  private:
   LdsLidar(double publish_freq);
   LdsLidar(const LdsLidar &) = delete;
@@ -79,6 +93,7 @@ class LdsLidar final : public Lds {
 
  public:
   std::mutex config_mutex_;
+  std::mutex async_cmd_mutex_;
 
  private:
   std::string path_;

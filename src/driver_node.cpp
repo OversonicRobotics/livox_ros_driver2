@@ -48,8 +48,6 @@ DriverNode::~DriverNode() {
 
   if (pointclouddata_poll_thread_) pointclouddata_poll_thread_->join();
   if (imudata_poll_thread_) imudata_poll_thread_->join();
-
-  std::exit(0);
 }
 
 
