@@ -36,8 +36,47 @@
 
 #include "driver_node.h"
 #include "lds_lidar.h"
+#include <map>
+#include <mutex>
 
 namespace livox_ros {
+
+static bool HasSubscribers(const PublisherPtr& pub) {
+  if (!pub) return false;
+  
+  size_t count = pub->get_subscription_count() + pub->get_intra_process_subscription_count();
+  
+  static std::map<void*, size_t> pub_counts;
+  static std::mutex pub_counts_mutex;
+  
+  void* pub_ptr = pub.get();
+  bool changed = false;
+  size_t old_count = 0;
+  
+  {
+    std::lock_guard<std::mutex> lock(pub_counts_mutex);
+    if (pub_counts.find(pub_ptr) == pub_counts.end()) {
+      pub_counts[pub_ptr] = 0;
+    }
+    if (pub_counts[pub_ptr] != count) {
+      old_count = pub_counts[pub_ptr];
+      pub_counts[pub_ptr] = count;
+      changed = true;
+    }
+  }
+  
+  if (changed) {
+    if (count > old_count) {
+      std::cout << "[livox_ros_driver2] Subscriber connected to topic '" << pub->get_topic_name() 
+                << "' (Total: " << count << ")" << std::endl;
+    } else {
+      std::cout << "[livox_ros_driver2] Subscriber disconnected from topic '" << pub->get_topic_name() 
+                << "' (Total: " << count << ")" << std::endl;
+    }
+  }
+  
+  return count > 0;
+}
 
 /** Lidar Data Distribute Control--------------------------------------------*/
 Lddc::Lddc(int format, int multi_topic, int data_src, int output_type,
@@ -78,6 +117,47 @@ void Lddc::DistributePointCloudData(void) {
 
   lds_->pcd_semaphore_.Wait();
 
+  if (!rclcpp::ok() || lds_->IsRequestExit()) {
+    return;
+  }
+
+  if (merge_pointcloud_) {
+    if (kPointCloud2Msg == transfer_format_ && !merged_pcd_pub_) {
+      std::string topic_name("livox/merged_cloud");
+      uint32_t queue_size = 256;
+
+      auto base_pub = CreatePublisher(transfer_format_, topic_name, queue_size);
+      merged_pcd_pub_ = std::dynamic_pointer_cast<rclcpp::Publisher<PointCloud2>>(base_pub);
+    } else if (kLivoxCustomMsg == transfer_format_ && !merged_custom_pub_) {
+      std::string topic_name("livox/merged_cloud_custom_msg");
+      uint32_t queue_size = 256;
+
+      auto base_pub = CreatePublisher(transfer_format_, topic_name, queue_size);
+      merged_custom_pub_ = std::dynamic_pointer_cast<rclcpp::Publisher<CustomMsg>>(base_pub);
+    }
+
+    if (kOutputToRos == output_type_) {
+      bool has_subs = false;
+      if (kPointCloud2Msg == transfer_format_) {
+        has_subs = HasSubscribers(merged_pcd_pub_);
+      } else if (kLivoxCustomMsg == transfer_format_) {
+        has_subs = HasSubscribers(merged_custom_pub_);
+      }
+
+      if (!has_subs) {
+        for (uint32_t i = 0; i < lds_->lidar_count_; i++) {
+          LidarDataQueue *p_queue = &lds_->lidars_[i].data;
+          if (p_queue->storage_packet.load(std::memory_order_acquire) != nullptr) {
+            while (!lds_->IsRequestExit() && !QueueIsEmpty(p_queue)) {
+              QueuePopUpdate(p_queue);
+            }
+          }
+        }
+        return;
+      }
+    }
+  }
+
   std::vector<PointCloud2> pcd2_buffer;
   std::vector<CustomMsg> custom_buffer;
 
@@ -91,29 +171,17 @@ void Lddc::DistributePointCloudData(void) {
     PollingLidarPointCloudData(lidar_id, lidar, pcd2_buffer, custom_buffer);
   }
 
-  if (merge_pointcloud_ && kPointCloud2Msg == transfer_format_ && !pcd2_buffer.empty()) {
-    PointCloud2 merged_cloud = MergeMessages(pcd2_buffer);
-    if (!merged_pcd_pub_) {
-      std::string topic_name("livox/merged_cloud");
-      uint32_t queue_size = 256;
-
-      auto base_pub = CreatePublisher(transfer_format_, topic_name, queue_size);
-      merged_pcd_pub_ = std::dynamic_pointer_cast<rclcpp::Publisher<PointCloud2>>(base_pub);
-    }
-    if (merged_pcd_pub_) {
-      merged_pcd_pub_->publish(merged_cloud);
-    }
-  } else if (merge_pointcloud_ && kLivoxCustomMsg == transfer_format_ && !custom_buffer.empty()) {
-    CustomMsg merged_msg = MergeMessages(custom_buffer);
-    if (!merged_custom_pub_) {
-      std::string topic_name("livox/merged_cloud_custom_msg");
-      uint32_t queue_size = 256;
-
-      auto base_pub = CreatePublisher(transfer_format_, topic_name, queue_size);
-      merged_custom_pub_ = std::dynamic_pointer_cast<rclcpp::Publisher<CustomMsg>>(base_pub);
-    }
-    if (merged_custom_pub_) {
-      merged_custom_pub_->publish(merged_msg);
+  if (kOutputToRos == output_type_) {
+    if (merge_pointcloud_ && kPointCloud2Msg == transfer_format_ && !pcd2_buffer.empty()) {
+      PointCloud2 merged_cloud = MergeMessages(pcd2_buffer);
+      if (merged_pcd_pub_) {
+        merged_pcd_pub_->publish(merged_cloud);
+      }
+    } else if (merge_pointcloud_ && kLivoxCustomMsg == transfer_format_ && !custom_buffer.empty()) {
+      CustomMsg merged_msg = MergeMessages(custom_buffer);
+      if (merged_custom_pub_) {
+        merged_custom_pub_->publish(merged_msg);
+      }
     }
   }
 }
@@ -129,6 +197,11 @@ void Lddc::DistributeImuData(void) {
   }
 
   lds_->imu_semaphore_.Wait();
+
+  if (!rclcpp::ok() || lds_->IsRequestExit()) {
+    return;
+  }
+
   for (uint32_t i = 0; i < lds_->lidar_count_; i++) {
     uint32_t lidar_id = i;
     LidarDevice *lidar = &lds_->lidars_[lidar_id];
@@ -160,6 +233,11 @@ void Lddc::PollingLidarPointCloudData(uint8_t index, LidarDevice *lidar,
 
 void Lddc::PollingLidarImuData(uint8_t index, LidarDevice *lidar) {
   LidarImuDataQueue& p_queue = lidar->imu_data;
+  if (kOutputToRos == output_type_ && !HasSubscribers(GetCurrentImuPublisher(index))) {
+    p_queue.Clear();
+    return;
+  }
+
   while (!lds_->IsRequestExit() && !p_queue.Empty()) {
     PublishImuData(p_queue, index);
   }
@@ -173,6 +251,16 @@ void Lddc::PrepareExit(void) {
 }
 
 void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index, std::vector<PointCloud2>& pcd2_buffer) {
+  if (!merge_pointcloud_ && kOutputToRos == output_type_) {
+    PublisherPtr pub = GetCurrentPublisher(index);
+    if (!HasSubscribers(pub)) {
+      while (!lds_->IsRequestExit() && !QueueIsEmpty(queue)) {
+        QueuePopUpdate(queue);
+      }
+      return;
+    }
+  }
+
   while(!QueueIsEmpty(queue)) {
     StoragePacket pkg;
     QueuePop(queue, &pkg);
@@ -191,6 +279,16 @@ void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index, std::vector<
 }
 
 void Lddc::PublishCustomPointcloud(LidarDataQueue *queue, uint8_t index, std::vector<CustomMsg>& custom_buffer) {
+  if (!merge_pointcloud_ && kOutputToRos == output_type_) {
+    PublisherPtr pub = GetCurrentPublisher(index);
+    if (!HasSubscribers(pub)) {
+      while (!lds_->IsRequestExit() && !QueueIsEmpty(queue)) {
+        QueuePopUpdate(queue);
+      }
+      return;
+    }
+  }
+
   while(!QueueIsEmpty(queue)) {
     StoragePacket pkg;
     QueuePop(queue, &pkg);
