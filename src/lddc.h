@@ -77,7 +77,10 @@ class Lddc final {
   uint8_t IsMultiTopic(void) { return use_multi_topic_; }
   void SetRosNode(livox_ros::DriverNode *node) { cur_node_ = node; }
 
-  void SetPublishFrq(uint32_t frq) { publish_frq_ = frq; }
+  void SetPublishFrq(uint32_t frq) {
+    publish_frq_ = frq;
+    publish_period_ns_ = kNsPerSecond / publish_frq_;
+  }
 
  public:
   Lds *lds_;
@@ -108,9 +111,6 @@ class Lddc final {
 
   void InitImuMsg(const ImuData& imu_data, ImuMsg& imu_msg, uint64_t& timestamp, uint8_t index);
 
-  void FillPointsToPclMsg(PointCloud& pcl_msg, LivoxPointXyzrtlt* src_point, uint32_t num);
-  void FillPointsToCustomMsg(CustomMsg& livox_msg, LivoxPointXyzrtlt* src_point, uint32_t num,
-      uint32_t offset_time, uint32_t point_interval, uint32_t echo_num);
 
   PointCloud2 MergeMessages(const std::vector<PointCloud2>& buffer);
   CustomMsg MergeMessages(const std::vector<CustomMsg>& buffer);

@@ -100,8 +100,10 @@ void Lddc::DistributePointCloudData(void) {
       auto base_pub = CreatePublisher(transfer_format_, topic_name, queue_size);
       merged_pcd_pub_ = std::dynamic_pointer_cast<rclcpp::Publisher<PointCloud2>>(base_pub);
     }
-    merged_pcd_pub_->publish(merged_cloud);
-  } else if (kLivoxCustomMsg == transfer_format_ && !custom_buffer.empty()) {
+    if (merged_pcd_pub_) {
+      merged_pcd_pub_->publish(merged_cloud);
+    }
+  } else if (merge_pointcloud_ && kLivoxCustomMsg == transfer_format_ && !custom_buffer.empty()) {
     CustomMsg merged_msg = MergeMessages(custom_buffer);
     if (!merged_custom_pub_) {
       std::string topic_name("livox/merged_cloud_custom_msg");
@@ -110,7 +112,9 @@ void Lddc::DistributePointCloudData(void) {
       auto base_pub = CreatePublisher(transfer_format_, topic_name, queue_size);
       merged_custom_pub_ = std::dynamic_pointer_cast<rclcpp::Publisher<CustomMsg>>(base_pub);
     }
-    merged_custom_pub_->publish(merged_msg);
+    if (merged_custom_pub_) {
+      merged_custom_pub_->publish(merged_msg);
+    }
   }
 }
 
@@ -139,7 +143,7 @@ void Lddc::DistributeImuData(void) {
 void Lddc::PollingLidarPointCloudData(uint8_t index, LidarDevice *lidar,
                                       std::vector<PointCloud2>& pcd2_buffer, std::vector<CustomMsg>& custom_buffer) {
   LidarDataQueue *p_queue = &lidar->data;
-  if (p_queue == nullptr || p_queue->storage_packet == nullptr) {
+  if (p_queue == nullptr || p_queue->storage_packet.load(std::memory_order_acquire) == nullptr) {
     return;
   }
 
@@ -213,6 +217,8 @@ void Lddc::PublishPclMsg(LidarDataQueue *queue, uint8_t index) {
               << std::endl;
   }
   first_log = false;
+
+  QueuePopUpdate(queue);
   return;
 
   while(!QueueIsEmpty(queue)) {
@@ -236,10 +242,15 @@ bool Lddc::ValidateFrameIds(void) {
   if (!merge_pointcloud_ || !lds_) return true;
 
   std::string ref;
+  bool has_ref = false;
   for (uint32_t i = 0; i < kMaxSourceLidar; ++i) {
     if (lds_->lidars_[i].livox_config.handle == 0) continue;
     const std::string& fid = lds_->lidars_[i].livox_config.frame_id;
-    if (ref.empty()) { ref = fid; continue; }
+    if (!has_ref) {
+      ref = fid;
+      has_ref = true;
+      continue;
+    }
     if (fid != ref) {
       std::cerr << "error: merge_pointcloud=true but lidar frame_ids differ (\""
                 << ref << "\" vs \"" << fid << "\"). Set the same frame_id in all lidar_configs." << std::endl;
@@ -318,6 +329,7 @@ void Lddc::InitPointcloud2Msg(const StoragePacket& pkg, PointCloud2& cloud, uint
   cloud.header.stamp = rclcpp::Time(timestamp);
 
   std::vector<LivoxPointXyzrtlt> points;
+  points.reserve(pkg.points_num);
   for (size_t i = 0; i < pkg.points_num; ++i) {
     LivoxPointXyzrtlt point;
     point.x = pkg.points[i].x;
@@ -337,7 +349,7 @@ void Lddc::PublishPointcloud2Data(const uint8_t index, const uint64_t timestamp,
   Publisher<PointCloud2>::SharedPtr publisher_ptr =
     std::dynamic_pointer_cast<Publisher<PointCloud2>>(GetCurrentPublisher(index));
 
-  if (kOutputToRos == output_type_) {
+  if (kOutputToRos == output_type_ && publisher_ptr) {
     publisher_ptr->publish(cloud);
   }
 }
@@ -364,6 +376,7 @@ void Lddc::InitCustomMsg(CustomMsg& livox_msg, const StoragePacket& pkg, uint8_t
 void Lddc::FillPointsToCustomMsg(CustomMsg& livox_msg, const StoragePacket& pkg) {
   uint32_t points_num = pkg.points_num;
   const std::vector<PointXyzlt>& points = pkg.points;
+  livox_msg.points.reserve(points_num);
   for (uint32_t i = 0; i < points_num; ++i) {
     CustomPoint point;
     point.x = points[i].x;
@@ -372,7 +385,7 @@ void Lddc::FillPointsToCustomMsg(CustomMsg& livox_msg, const StoragePacket& pkg)
     point.reflectivity = points[i].intensity;
     point.tag = points[i].tag;
     point.line = points[i].line;
-    point.offset_time = static_cast<uint32_t>(points[i].offset_time - pkg.base_time);
+    point.offset_time = points[i].offset_time >= pkg.base_time ? static_cast<uint32_t>(points[i].offset_time - pkg.base_time) : 0;
 
     livox_msg.points.push_back(std::move(point));
   }
@@ -381,7 +394,7 @@ void Lddc::FillPointsToCustomMsg(CustomMsg& livox_msg, const StoragePacket& pkg)
 void Lddc::PublishCustomPointData(const CustomMsg& livox_msg, const uint8_t index) {
   Publisher<CustomMsg>::SharedPtr publisher_ptr = std::dynamic_pointer_cast<Publisher<CustomMsg>>(GetCurrentPublisher(index));
 
-  if (kOutputToRos == output_type_) {
+  if (kOutputToRos == output_type_ && publisher_ptr) {
     publisher_ptr->publish(livox_msg);
   }
 }
@@ -428,6 +441,8 @@ void Lddc::InitImuMsg(const ImuData& imu_data, ImuMsg& imu_msg, uint64_t& timest
   imu_msg.linear_acceleration.x = 9.81 * (r00 * imu_data.acc_x + r01 * imu_data.acc_y + r02 * imu_data.acc_z);
   imu_msg.linear_acceleration.y = 9.81 * (r10 * imu_data.acc_x + r11 * imu_data.acc_y + r12 * imu_data.acc_z);
   imu_msg.linear_acceleration.z = 9.81 * (r20 * imu_data.acc_x + r21 * imu_data.acc_y + r22 * imu_data.acc_z);
+
+  imu_msg.orientation_covariance[0] = -1.0;
 }
 
 void Lddc::PublishImuData(LidarImuDataQueue& imu_data_queue, const uint8_t index) {
@@ -443,7 +458,7 @@ void Lddc::PublishImuData(LidarImuDataQueue& imu_data_queue, const uint8_t index
 
   Publisher<ImuMsg>::SharedPtr publisher_ptr = std::dynamic_pointer_cast<Publisher<ImuMsg>>(GetCurrentImuPublisher(index));
 
-  if (kOutputToRos == output_type_) {
+  if (kOutputToRos == output_type_ && publisher_ptr) {
     publisher_ptr->publish(imu_msg);
   }
 }
@@ -525,6 +540,15 @@ PointCloud2 Lddc::MergeMessages(const std::vector<PointCloud2>& buffer) {
   if (buffer.empty()) return PointCloud2();
 
   PointCloud2 merged = buffer[0];
+  
+  rclcpp::Time min_stamp = buffer[0].header.stamp;
+  for (size_t i = 1; i < buffer.size(); ++i) {
+    if (rclcpp::Time(buffer[i].header.stamp) < min_stamp) {
+      min_stamp = buffer[i].header.stamp;
+    }
+  }
+  merged.header.stamp = min_stamp;
+
   merged.width = 0;
   merged.row_step = 0;
   merged.data.clear();
@@ -548,6 +572,18 @@ CustomMsg Lddc::MergeMessages(const std::vector<CustomMsg>& buffer) {
   if (buffer.empty()) return CustomMsg();
 
   CustomMsg merged = buffer[0];
+  
+  uint64_t min_timebase = buffer[0].timebase;
+  size_t min_idx = 0;
+  for (size_t i = 1; i < buffer.size(); ++i) {
+    if (buffer[i].timebase < min_timebase) {
+      min_timebase = buffer[i].timebase;
+      min_idx = i;
+    }
+  }
+  merged.timebase = min_timebase;
+  merged.header.stamp = buffer[min_idx].header.stamp;
+
   merged.point_num = 0;
   merged.points.clear();
 

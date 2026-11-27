@@ -62,11 +62,13 @@ class LidarPubHandler {
   std::vector<PointXyzlt> points_clouds_;
   FovCfg fov_cfg0_;
   uint8_t fov_en_;
+  uint32_t point_step_;
+  uint32_t point_count_;
   ExtParameterDetailed extrinsic_ = {
     {0, 0, 0},
     {
       {1, 0, 0},
-      {0, 1, 1},
+      {0, 1, 0},
       {0, 0, 1}
     }
   };
@@ -78,7 +80,7 @@ class PubHandler {
  public:
   using PointCloudsCallback = std::function<void(PointFrame*, void *)>;
   using ImuDataCallback = std::function<void(ImuData*, void*)>;
-  using TimePoint = std::chrono::high_resolution_clock::time_point;
+  using TimePoint = std::chrono::steady_clock::time_point;
 
   PubHandler() {}
 
