@@ -23,6 +23,9 @@
 //
 
 #include "parse_livox_lidar_cfg.h"
+
+#include <arpa/inet.h>
+#include <cmath>
 #include <iostream>
 
 namespace livox_ros {
@@ -54,6 +57,7 @@ bool LivoxLidarConfigParser::Parse(std::vector<UserLivoxLidarConfig> &lidar_conf
       std::cout << "failed to parse basic configs" << std::endl;
       break;
     }
+    std::fclose(raw_file);
     return true;
   } while (false);
 
@@ -71,28 +75,38 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
     UserLivoxLidarConfig user_config;
 
     // parse user configs
-    user_config.handle = IpStringToNum(std::string(config["ip"].GetString()));
-    if (!config.HasMember("pcl_data_type")) {
+    if (config["ip"].IsString()) {
+      std::string ip_str = config["ip"].GetString();
+      user_config.handle = IpStringToNum(ip_str);
+      if (user_config.handle == INADDR_NONE || user_config.handle == 0) {
+        std::cout << "invalid lidar ip: " << ip_str << std::endl;
+        continue;
+      }
+    } else {
+      continue;
+    }
+
+    if (!config.HasMember("pcl_data_type") || !config["pcl_data_type"].IsInt()) {
       user_config.pcl_data_type = -1;
     } else {
       user_config.pcl_data_type = static_cast<int8_t>(config["pcl_data_type"].GetInt());
     }
-    if (!config.HasMember("pattern_mode")) {
+    if (!config.HasMember("pattern_mode") || !config["pattern_mode"].IsInt()) {
       user_config.pattern_mode = -1;
     } else {
       user_config.pattern_mode = static_cast<int8_t>(config["pattern_mode"].GetInt());
     }
-    if (!config.HasMember("blind_spot_set")) {
+    if (!config.HasMember("blind_spot_set") || !config["blind_spot_set"].IsInt()) {
       user_config.blind_spot_set = -1;
     } else {
-      user_config.blind_spot_set = static_cast<int8_t>(config["blind_spot_set"].GetInt());
+      user_config.blind_spot_set = static_cast<int32_t>(config["blind_spot_set"].GetInt());
     }
-    if (!config.HasMember("dual_emit_en")) {
+    if (!config.HasMember("dual_emit_en") || !config["dual_emit_en"].IsInt()) {
       user_config.dual_emit_en = -1;
     } else {
       user_config.dual_emit_en = static_cast<uint8_t>(config["dual_emit_en"].GetInt());
     }
-    if (!config.HasMember("extrinsic_parameter")) {
+    if (!config.HasMember("extrinsic_parameter") || !config["extrinsic_parameter"].IsObject()) {
       memset(&user_config.extrinsic_param, 0, sizeof(user_config.extrinsic_param));
     } else {
       auto &value = config["extrinsic_parameter"];
@@ -122,7 +136,7 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
       user_config.fov_cfg0.rsvd = 0;
     }
 
-    if (config.HasMember("fov_en")) {
+    if (config.HasMember("fov_en") && config["fov_en"].IsInt()) {
       user_config.fov_en = static_cast<uint8_t>(config["fov_en"].GetInt());
       user_config.set_fov_en = true;
 
@@ -139,6 +153,17 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
         user_config.fov_en = 1; // enable software fov by default if fov_cfg0 is provided but fov_en missing
         user_config.set_fov_en = true;
       }
+    }
+
+    if (config.HasMember("point_step") && config["point_step"].IsInt()) {
+      int step = config["point_step"].GetInt();
+      if (step <= 0) {
+        user_config.point_step = 1;
+      } else {
+        user_config.point_step = static_cast<uint32_t>(step);
+      }
+    } else {
+      user_config.point_step = 1;
     }
 
     user_config.set_bits = 0;
@@ -158,35 +183,35 @@ bool LivoxLidarConfigParser::ParseUserConfigs(const rapidjson::Document &doc,
 
 bool LivoxLidarConfigParser::ParseExtrinsics(const rapidjson::Value &value,
                                              ExtParameter &param) {
-  if (!value.HasMember("roll")) {
+  if (!value.HasMember("roll") || !value["roll"].IsNumber()) {
     param.roll = 0.0f;
   } else {
-    param.roll = static_cast<float>(value["roll"].GetFloat());
+    param.roll = static_cast<float>(value["roll"].GetDouble());
   }
-  if (!value.HasMember("pitch")) {
+  if (!value.HasMember("pitch") || !value["pitch"].IsNumber()) {
     param.pitch = 0.0f;
   } else {
-    param.pitch = static_cast<float>(value["pitch"].GetFloat());
+    param.pitch = static_cast<float>(value["pitch"].GetDouble());
   }
-  if (!value.HasMember("yaw")) {
+  if (!value.HasMember("yaw") || !value["yaw"].IsNumber()) {
     param.yaw = 0.0f;
   } else {
-    param.yaw = static_cast<float>(value["yaw"].GetFloat());
+    param.yaw = static_cast<float>(value["yaw"].GetDouble());
   }
-  if (!value.HasMember("x")) {
+  if (!value.HasMember("x") || !value["x"].IsNumber()) {
     param.x = 0;
   } else {
-    param.x = static_cast<int32_t>(value["x"].GetInt());
+    param.x = static_cast<int32_t>(std::lround(value["x"].GetDouble()));
   }
-  if (!value.HasMember("y")) {
+  if (!value.HasMember("y") || !value["y"].IsNumber()) {
     param.y = 0;
   } else {
-    param.y = static_cast<int32_t>(value["y"].GetInt());
+    param.y = static_cast<int32_t>(std::lround(value["y"].GetDouble()));
   }
-  if (!value.HasMember("z")) {
+  if (!value.HasMember("z") || !value["z"].IsNumber()) {
     param.z = 0;
   } else {
-    param.z = static_cast<int32_t>(value["z"].GetInt());
+    param.z = static_cast<int32_t>(std::lround(value["z"].GetDouble()));
   }
 
   return true;

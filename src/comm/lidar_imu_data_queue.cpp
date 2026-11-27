@@ -30,6 +30,7 @@ void LidarImuDataQueue::Push(ImuData* imu_data) {
   ImuData data;
   data.lidar_type = imu_data->lidar_type;
   data.handle = imu_data->handle;
+  data.slot = imu_data->slot;
   data.time_stamp = imu_data->time_stamp;
 
   data.gyro_x = imu_data->gyro_x;
@@ -42,6 +43,9 @@ void LidarImuDataQueue::Push(ImuData* imu_data) {
 
   std::lock_guard<std::mutex> lock(mutex_);
   imu_data_queue_.push_back(std::move(data));
+  while (imu_data_queue_.size() > 8192) {
+    imu_data_queue_.pop_front();
+  }
 }
 
 bool LidarImuDataQueue::Pop(ImuData& imu_data) {
