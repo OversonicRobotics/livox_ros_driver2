@@ -47,14 +47,15 @@
       "ip": "10.1.8.40",
       "pcl_data_type": 1,
       "pattern_mode": 0,
-      "frame_id": "laser_frame_F3D",
+      "frame_id": "world",
+      "point_step": 3,
       "extrinsic_parameter": {
-        "roll": 0.0,
-        "pitch": 0.0,
-        "yaw": 0.0,
-        "x": 0,
+        "roll": -59.99972150495,
+        "pitch": -0.0,
+        "yaw": -90.0,
+        "x": 338,
         "y": 0,
-        "z": 0
+        "z": 266
       },
       "fov_cfg0": {
         "yaw_start": 0.0,
@@ -68,14 +69,15 @@
       "ip": "10.1.8.41",
       "pcl_data_type": 1,
       "pattern_mode": 0,
-      "frame_id": "laser_frame_F3D",
+      "frame_id": "world",
+      "point_step": 3,
       "extrinsic_parameter": {
-        "roll": -113.675,
-        "pitch": 0.4698,
-        "yaw": 0.0458,
-        "x": -3,
-        "y": 423,
-        "z": -465
+        "roll": 54.01225568757909,
+        "pitch": -1.0821058741257092,
+        "yaw": -90.46966470527889,
+        "x": -284,
+        "y": 14,
+        "z": 399
       },
       "fov_cfg0": {
         "yaw_start": 0.0,

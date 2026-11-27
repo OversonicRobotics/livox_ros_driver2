@@ -37,7 +37,7 @@ def generate_launch_description():
             ('/livox/lidar', '/lidar_3d/pointcloud_custom_msg' if xfer_format else '/lidar_3d/pointcloud'),
             ('/livox/merged_cloud', '/lidar_3d/pointcloud_custom_msg' if xfer_format else '/lidar_3d/pointcloud'),
             ('/livox/imu', '/lidar_3d/imu'),
-            ('/livox/imu_10_1_8_30', '/lidar_3d/imu'),
+            ('/livox/imu_10_1_8_40', '/lidar_3d/imu'),
         ]
     )
 
