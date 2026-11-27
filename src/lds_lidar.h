@@ -53,7 +53,7 @@ class LdsLidar final : public Lds {
   bool Start();
 
   int DeInitLdsLidar(void);
-  
+
   void SetGlobalFov(double yaw_start, double yaw_stop, double pitch_start, double pitch_stop) {
     global_fov_en_ = true;
     global_yaw_start_ = yaw_start * 100.0;

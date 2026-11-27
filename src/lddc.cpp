@@ -43,16 +43,16 @@ namespace livox_ros {
 
 static bool HasSubscribers(const PublisherPtr& pub) {
   if (!pub) return false;
-  
+
   size_t count = pub->get_subscription_count() + pub->get_intra_process_subscription_count();
-  
+
   static std::map<void*, size_t> pub_counts;
   static std::mutex pub_counts_mutex;
-  
+
   void* pub_ptr = pub.get();
   bool changed = false;
   size_t old_count = 0;
-  
+
   {
     std::lock_guard<std::mutex> lock(pub_counts_mutex);
     if (pub_counts.find(pub_ptr) == pub_counts.end()) {
@@ -64,17 +64,17 @@ static bool HasSubscribers(const PublisherPtr& pub) {
       changed = true;
     }
   }
-  
+
   if (changed) {
     if (count > old_count) {
-      std::cout << "[livox_ros_driver2] Subscriber connected to topic '" << pub->get_topic_name() 
+      std::cout << "[livox_ros_driver2] Subscriber connected to topic '" << pub->get_topic_name()
                 << "' (Total: " << count << ")" << std::endl;
     } else {
-      std::cout << "[livox_ros_driver2] Subscriber disconnected from topic '" << pub->get_topic_name() 
+      std::cout << "[livox_ros_driver2] Subscriber disconnected from topic '" << pub->get_topic_name()
                 << "' (Total: " << count << ")" << std::endl;
     }
   }
-  
+
   return count > 0;
 }
 
@@ -670,7 +670,7 @@ CustomMsg Lddc::MergeMessages(const std::vector<CustomMsg>& buffer) {
   if (buffer.empty()) return CustomMsg();
 
   CustomMsg merged = buffer[0];
-  
+
   uint64_t min_timebase = buffer[0].timebase;
   size_t min_idx = 0;
   for (size_t i = 1; i < buffer.size(); ++i) {

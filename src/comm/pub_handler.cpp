@@ -118,7 +118,7 @@ void PubHandler::OnLivoxLidarPointCloudCallback(uint32_t handle, const uint8_t d
     return;
   }
   uint32_t length = data->length - sizeof(LivoxLidarEthernetPacket) + 1;
-  
+
   if (data->data_type == kLivoxLidarImuData) {
     if (length < sizeof(RawImuPoint)) return;
     if (self->imu_callback_) {
@@ -159,7 +159,7 @@ void PubHandler::OnLivoxLidarPointCloudCallback(uint32_t handle, const uint8_t d
   }
   packet.time_stamp = GetEthPacketTimestamp(data->time_type,
                                             data->timestamp, sizeof(data->timestamp));
-  
+
   packet.raw_data.insert(packet.raw_data.end(), data->data, data->data + length);
   {
     std::unique_lock<std::mutex> lock(self->packet_mutex_);

@@ -161,7 +161,7 @@ void LivoxLidarCallback::WorkModeChangedCallback(livox_status status,
       std::lock_guard<std::mutex> lock(work_mode_mutex);
       retries = ++work_mode_retries[handle];
     }
-    
+
     if (retries > 5) {
       std::cout << "failed to change work mode after 5 retries, handle: " << handle << std::endl;
       return;
@@ -177,7 +177,7 @@ void LivoxLidarCallback::WorkModeChangedCallback(livox_status status,
     }).detach();
     return;
   }
-  
+
   {
     std::lock_guard<std::mutex> lock(work_mode_mutex);
     work_mode_retries[handle] = 0;
