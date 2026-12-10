@@ -196,6 +196,7 @@ typedef struct {
   LidarProtoType lidar_type;
   uint32_t handle = 0;
   bool extrinsic_enable = false;
+  bool is_time_sync = false;
   uint32_t point_num = 0;
   uint8_t data_type = 0;
   uint8_t line_num = 0;

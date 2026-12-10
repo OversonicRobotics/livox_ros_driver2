@@ -31,8 +31,6 @@
 
 namespace livox_ros {
 
-std::atomic<bool> PubHandler::is_timestamp_sync_;
-
 PubHandler &pub_handler() {
   static PubHandler handler;
   return handler;
@@ -59,6 +57,8 @@ void PubHandler::Uninit() {
 
   raw_packet_queue_.clear();
   lidar_process_handlers_.clear();
+  lidar_time_sync_.clear();
+  first_pub_ = true;
 }
 
 void PubHandler::RequestExit() {
@@ -71,6 +71,7 @@ void PubHandler::SetPointCloudConfig(const double publish_freq) {
   publish_interval_tolerance_ = publish_interval_ - kNsTolerantFrameTimeDeviation;
   publish_interval_ms_ = publish_interval_ / kRatioOfMsToNs;
   if (!point_process_thread_) {
+    first_pub_ = true;
     is_quit_.store(false);
     point_process_thread_ = std::make_shared<std::thread>(&PubHandler::RawDataProcess, this);
   }
@@ -108,12 +109,6 @@ void PubHandler::OnLivoxLidarPointCloudCallback(uint32_t handle, const uint8_t d
     return;
   }
 
-  if (data->time_type != kTimestampTypeNoSync) {
-    is_timestamp_sync_.store(true);
-  } else {
-    is_timestamp_sync_.store(false);
-  }
-
   if (data->length < sizeof(LivoxLidarEthernetPacket) - 1) {
     return;
   }
@@ -142,6 +137,7 @@ void PubHandler::OnLivoxLidarPointCloudCallback(uint32_t handle, const uint8_t d
   packet.handle = handle;
   packet.lidar_type = LidarProtoType::kLivoxLidarType;
   packet.extrinsic_enable = false;
+  packet.is_time_sync = (data->time_type != kTimestampTypeNoSync);
   if (dev_type == LivoxLidarDeviceType::kLivoxLidarTypeIndustrialHAP) {
     packet.line_num = kLineNumberHAP;
   } else if (dev_type == LivoxLidarDeviceType::kLivoxLidarTypeMid360 ||
@@ -181,9 +177,23 @@ void PubHandler::PublishPointCloud() {
   return;
 }
 
+bool PubHandler::IsAllLidarTimeSync() const {
+  if (lidar_process_handlers_.empty()) {
+    return false;
+  }
+  for (const auto& ph : lidar_process_handlers_) {
+    auto it = lidar_time_sync_.find(ph.first);
+    if (it == lidar_time_sync_.end() || !it->second) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void PubHandler::CheckTimer(uint32_t id) {
 
-  if (PubHandler::is_timestamp_sync_.load()) { // Enable time synchronization
+  if (IsAllLidarTimeSync()) { // Enable time synchronization
+    first_pub_ = true;
     auto& process_handler = lidar_process_handlers_[id];
     uint64_t recent_ts = process_handler->GetRecentTimeStamp();
     uint64_t base_time = process_handler->GetLidarBaseTime();
@@ -234,11 +244,10 @@ void PubHandler::CheckTimer(uint32_t id) {
     }
   } else { // Disable time synchronization
     auto now_time = std::chrono::steady_clock::now();
-    //First Set
-    static bool first = true;
-    if (first) {
+    // First Set
+    if (first_pub_) {
       last_pub_time_ = now_time;
-      first = false;
+      first_pub_ = false;
       return;
     }
     if (now_time - last_pub_time_ < std::chrono::nanoseconds(publish_interval_)) {
@@ -291,6 +300,7 @@ void PubHandler::RawDataProcess() {
     }
     uint32_t id = 0;
     GetLidarId(raw_data.lidar_type, raw_data.handle, id);
+    lidar_time_sync_[id] = raw_data.is_time_sync;
     auto it = lidar_process_handlers_.find(id);
     if (it == lidar_process_handlers_.end()) {
       auto handler = std::make_unique<LidarPubHandler>();
