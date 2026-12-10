@@ -109,6 +109,14 @@ class PubHandler {
   void ClearAllLidarsExtrinsicParams();
   void SetImuDataCallback(ImuDataCallback cb, void* client_data);
 
+  uint64_t GetRawPacketQueueDrops() const {
+    return raw_packet_queue_drops_.load(std::memory_order_relaxed);
+  }
+  uint32_t TakeRawPacketQueuePeak() {
+    return raw_packet_queue_peak_.exchange(0, std::memory_order_relaxed);
+  }
+  std::map<uint32_t, bool> GetTimeSyncSnapshot() const;
+
  private:
   //thread to process raw data
   void RawDataProcess();
@@ -148,6 +156,10 @@ class PubHandler {
   std::map<uint32_t, std::vector<PointXyzlt>> points_;
   std::map<uint32_t, LidarExtParameter> lidar_extrinsics_;
   std::map<uint32_t, bool> lidar_time_sync_;
+  mutable std::mutex sync_diag_mutex_;
+  std::map<uint32_t, bool> lidar_time_sync_snapshot_;
+  std::atomic<uint64_t> raw_packet_queue_drops_{0};
+  std::atomic<uint32_t> raw_packet_queue_peak_{0};
   uint16_t lidar_listen_id_ = 0;
 };
 

@@ -61,7 +61,7 @@ typedef struct {
 
 class LidarImuDataQueue {
  public:
-  void Push(ImuData* imu_data);
+  uint32_t Push(ImuData* imu_data);
   bool Pop(ImuData& imu_data);
   bool Empty();
   void Clear();

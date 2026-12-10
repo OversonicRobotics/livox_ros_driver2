@@ -61,6 +61,16 @@ using PointCloud = pcl::PointCloud<pcl::PointXYZI>;
 
 class DriverNode;
 
+struct LddcDiagSnapshot {
+  uint64_t pcd_pub_count = 0;
+  uint64_t pcd_pub_points = 0;
+  uint64_t pcd_max_gap_us = 0;
+  uint64_t merge_skew_max_us = 0;
+  uint64_t merge_partial_count = 0;
+  uint64_t merge_sort_fallback_count = 0;
+  size_t pcd_subscribers = 0;
+};
+
 class Lddc final {
  public:
   Lddc(int format, int multi_topic, int data_src, int output_type, double frq,
@@ -75,6 +85,9 @@ class Lddc final {
 
   uint8_t GetTransferFormat(void) { return transfer_format_; }
   uint8_t IsMultiTopic(void) { return use_multi_topic_; }
+  bool IsMergePointcloud(void) const { return merge_pointcloud_; }
+  double GetPublishFreq(void) const { return publish_frq_; }
+  void GetDiagSnapshot(LddcDiagSnapshot& out);
   void SetRosNode(livox_ros::DriverNode *node) { cur_node_ = node; }
 
   void SetPublishFrq(uint32_t frq) {
@@ -115,6 +128,9 @@ class Lddc final {
   PointCloud2 MergeMessages(std::vector<PointCloud2>& buffer);
   CustomMsg MergeMessages(std::vector<CustomMsg>& buffer);
 
+  void RecordPcdPublish(uint32_t points_num);
+  static void UpdateAtomicMax(std::atomic<uint64_t>& target, uint64_t val);
+
   PublisherPtr CreatePublisher(uint8_t msg_type, std::string &topic_name, uint32_t queue_size);
   Publisher<PointCloud2>::SharedPtr GetCurrentPcd2Publisher(uint8_t index);
   Publisher<CustomMsg>::SharedPtr GetCurrentCustomPublisher(uint8_t index);
@@ -152,6 +168,15 @@ class Lddc final {
   size_t global_imu_sub_count_ = 0;
 
   ImuRotMatrix imu_rot_cache_[kMaxSourceLidar];
+
+  std::atomic<uint64_t> pcd_pub_count_{0};
+  std::atomic<uint64_t> pcd_pub_points_{0};
+  std::atomic<int64_t> last_pcd_pub_ns_{0};
+  std::atomic<uint64_t> pcd_max_gap_us_{0};
+  std::atomic<uint64_t> merge_skew_max_us_{0};
+  std::atomic<uint64_t> merge_partial_count_{0};
+  std::atomic<uint64_t> merge_sort_fallback_count_{0};
+  std::atomic<size_t> last_pcd_sub_count_{0};
 
   livox_ros::DriverNode *cur_node_;
 };

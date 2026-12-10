@@ -172,6 +172,7 @@ bool LdsLidar::InitLivoxLidar() {
   }
 
   SetLivoxLidarInfoChangeCallback(LivoxLidarCallback::LidarInfoChangeCallback, g_lds_ldiar);
+  SetLivoxLidarInfoCallback(LivoxLidarCallback::LidarInfoCallback, g_lds_ldiar);
   return true;
 }
 
@@ -196,6 +197,7 @@ int LdsLidar::DeInitLdsLidar(void) {
   {
     std::lock_guard<std::mutex> lock(async_cmd_mutex_);
     if (lidar_summary_info_.lidar_type & kLivoxLidarType) {
+      SetLivoxLidarInfoCallback(nullptr, nullptr);
       LivoxLidarSdkUninit();
       printf("Livox Lidar SDK Deinit completely!\n");
     }

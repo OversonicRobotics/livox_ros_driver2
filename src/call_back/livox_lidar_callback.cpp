@@ -24,11 +24,14 @@
 
 #include "livox_lidar_callback.h"
 
+#include <cmath>
 #include <string>
 #include <thread>
 #include <iostream>
 #include <map>
 #include <mutex>
+
+#include "rapidjson/document.h"
 
 namespace livox_ros {
 
@@ -67,6 +70,62 @@ void LivoxLidarCallback::ResetRetries() {
   }
 }
 
+
+void LivoxLidarCallback::LidarInfoCallback(const uint32_t handle,
+                                           const uint8_t /*dev_type*/,
+                                           const char* info,
+                                           void* client_data) {
+  if (info == nullptr || client_data == nullptr) {
+    return;
+  }
+
+  LidarDevice* lidar_device = GetLidarDevice(handle, client_data);
+  if (lidar_device == nullptr) {
+    return;
+  }
+
+  rapidjson::Document doc;
+  doc.Parse(info);
+  if (doc.HasParseError() || !doc.IsObject()) {
+    return;
+  }
+
+  bool updated = false;
+  if (doc.HasMember("core_temp") && doc["core_temp"].IsNumber()) {
+    double raw_temp = doc["core_temp"].GetDouble();
+    int32_t temp_x100 = (std::fabs(raw_temp) > 200.0)
+        ? static_cast<int32_t>(std::lround(raw_temp))
+        : static_cast<int32_t>(std::lround(raw_temp * 100.0));
+    lidar_device->diag.core_temp_c_x100.store(temp_x100, std::memory_order_relaxed);
+    updated = true;
+  }
+
+  if (doc.HasMember("hms_code") && doc["hms_code"].IsArray()) {
+    uint32_t active = 0;
+    uint32_t max_level = 0;
+    uint32_t worst_code = 0;
+    const auto& arr = doc["hms_code"].GetArray();
+    for (rapidjson::SizeType i = 0; i < arr.Size(); ++i) {
+      if (!arr[i].IsUint()) continue;
+      uint32_t code = arr[i].GetUint();
+      if (code == 0) continue;
+      ++active;
+      uint32_t level = code & 0xFFu;
+      if (level >= max_level) {
+        max_level = level;
+        worst_code = code;
+      }
+    }
+    lidar_device->diag.hms_active_count.store(active, std::memory_order_relaxed);
+    lidar_device->diag.hms_max_level.store(max_level, std::memory_order_relaxed);
+    lidar_device->diag.hms_last_code.store(worst_code, std::memory_order_relaxed);
+    updated = true;
+  }
+
+  if (updated) {
+    lidar_device->diag.has_hw_status.store(true, std::memory_order_release);
+  }
+}
 
 void LivoxLidarCallback::LidarInfoChangeCallback(const uint32_t handle,
                                                  const LivoxLidarInfo* info,

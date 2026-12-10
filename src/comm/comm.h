@@ -281,6 +281,32 @@ typedef struct {
   volatile uint32_t get_bits;
 } UserLivoxLidarConfig;
 
+struct LidarDiagStats {
+  std::atomic<uint64_t> pcd_frames {0};
+  std::atomic<uint64_t> pcd_points {0};
+  std::atomic<uint64_t> imu_samples {0};
+  std::atomic<uint64_t> pcd_queue_drops {0};
+  std::atomic<uint64_t> imu_queue_drops {0};
+  std::atomic<bool> has_hw_status {false};
+  std::atomic<int32_t> core_temp_c_x100 {0};
+  std::atomic<uint32_t> hms_active_count {0};
+  std::atomic<uint32_t> hms_max_level {0};
+  std::atomic<uint32_t> hms_last_code {0};
+
+  void Reset() {
+    pcd_frames.store(0, std::memory_order_relaxed);
+    pcd_points.store(0, std::memory_order_relaxed);
+    imu_samples.store(0, std::memory_order_relaxed);
+    pcd_queue_drops.store(0, std::memory_order_relaxed);
+    imu_queue_drops.store(0, std::memory_order_relaxed);
+    has_hw_status.store(false, std::memory_order_relaxed);
+    core_temp_c_x100.store(0, std::memory_order_relaxed);
+    hms_active_count.store(0, std::memory_order_relaxed);
+    hms_max_level.store(0, std::memory_order_relaxed);
+    hms_last_code.store(0, std::memory_order_relaxed);
+  }
+};
+
 /** Lidar data source info abstract */
 typedef struct {
   uint8_t lidar_type;
@@ -295,6 +321,7 @@ typedef struct {
 
   LidarDataQueue data;
   LidarImuDataQueue imu_data;
+  LidarDiagStats diag;
 
   uint32_t firmware_ver; /**< Firmware version of lidar  */
   UserLivoxLidarConfig livox_config;

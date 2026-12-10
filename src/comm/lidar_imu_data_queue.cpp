@@ -26,7 +26,7 @@
 
 namespace livox_ros {
 
-void LidarImuDataQueue::Push(ImuData* imu_data) {
+uint32_t LidarImuDataQueue::Push(ImuData* imu_data) {
   ImuData data;
   data.lidar_type = imu_data->lidar_type;
   data.handle = imu_data->handle;
@@ -41,11 +41,14 @@ void LidarImuDataQueue::Push(ImuData* imu_data) {
   data.acc_y = imu_data->acc_y;
   data.acc_z = imu_data->acc_z;
 
+  uint32_t dropped = 0;
   std::lock_guard<std::mutex> lock(mutex_);
   imu_data_queue_.push_back(std::move(data));
   while (imu_data_queue_.size() > 8192) {
     imu_data_queue_.pop_front();
+    ++dropped;
   }
+  return dropped;
 }
 
 bool LidarImuDataQueue::Pop(ImuData& imu_data) {

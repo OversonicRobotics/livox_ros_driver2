@@ -124,6 +124,11 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
 
   pointclouddata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::PointCloudDataPollThread, this);
   imudata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::ImuDataPollThread, this);
+
+  diag_prev_.start_time = std::chrono::steady_clock::now();
+  diag_updater_ = std::make_unique<diagnostic_updater::Updater>(this, 1.0);
+  diag_updater_->setHardwareID("livox_ros_driver2");
+  diag_updater_->add("livox_driver_status", this, &DriverNode::ProduceDiagnostics);
 }
 
 }  // namespace livox_ros

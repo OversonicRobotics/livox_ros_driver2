@@ -32,6 +32,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <algorithm>
+#include <chrono>
 
 #include "include/ros2_headers.h"
 
@@ -74,6 +75,35 @@ Lddc::Lddc(int format, int multi_topic, int data_src, int output_type,
 Lddc::~Lddc() {
   PrepareExit();
   std::cout << "lddc destroyed" << std::endl;
+}
+
+void Lddc::UpdateAtomicMax(std::atomic<uint64_t>& target, uint64_t val) {
+  uint64_t prev = target.load(std::memory_order_relaxed);
+  while (val > prev &&
+         !target.compare_exchange_weak(prev, val, std::memory_order_relaxed)) {
+  }
+}
+
+void Lddc::RecordPcdPublish(uint32_t points_num) {
+  pcd_pub_count_.fetch_add(1, std::memory_order_relaxed);
+  pcd_pub_points_.fetch_add(points_num, std::memory_order_relaxed);
+  int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  int64_t prev_ns = last_pcd_pub_ns_.exchange(now_ns, std::memory_order_relaxed);
+  if (prev_ns > 0 && now_ns > prev_ns) {
+    uint64_t gap_us = static_cast<uint64_t>((now_ns - prev_ns) / 1000);
+    UpdateAtomicMax(pcd_max_gap_us_, gap_us);
+  }
+}
+
+void Lddc::GetDiagSnapshot(LddcDiagSnapshot& out) {
+  out.pcd_pub_count = pcd_pub_count_.load(std::memory_order_relaxed);
+  out.pcd_pub_points = pcd_pub_points_.load(std::memory_order_relaxed);
+  out.pcd_max_gap_us = pcd_max_gap_us_.exchange(0, std::memory_order_relaxed);
+  out.merge_skew_max_us = merge_skew_max_us_.exchange(0, std::memory_order_relaxed);
+  out.merge_partial_count = merge_partial_count_.load(std::memory_order_relaxed);
+  out.merge_sort_fallback_count = merge_sort_fallback_count_.load(std::memory_order_relaxed);
+  out.pcd_subscribers = last_pcd_sub_count_.load(std::memory_order_relaxed);
 }
 
 int Lddc::RegisterLds(Lds *lds) {
@@ -120,11 +150,14 @@ void Lddc::DistributePointCloudData(void) {
       bool has_subs = false;
       if (kPointCloud2Msg == transfer_format_) {
         has_subs = HasSubscribers(merged_pcd_pub_.get(), merged_pcd_sub_count_);
+        last_pcd_sub_count_.store(merged_pcd_sub_count_, std::memory_order_relaxed);
       } else if (kLivoxCustomMsg == transfer_format_) {
         has_subs = HasSubscribers(merged_custom_pub_.get(), merged_custom_sub_count_);
+        last_pcd_sub_count_.store(merged_custom_sub_count_, std::memory_order_relaxed);
       }
 
       if (!has_subs) {
+        last_pcd_pub_ns_.store(0, std::memory_order_relaxed);
         for (uint32_t i = 0; i < lds_->lidar_count_; i++) {
           LidarDataQueue *p_queue = &lds_->lidars_[i].data;
           if (p_queue->storage_packet.load(std::memory_order_acquire) != nullptr) {
@@ -152,12 +185,14 @@ void Lddc::DistributePointCloudData(void) {
         }
         while (!lds_->IsRequestExit() && QueueUsedSize(p_queue) > 2) {
           QueuePopUpdate(p_queue);
+          lidar->diag.pcd_queue_drops.fetch_add(1, std::memory_order_relaxed);
         }
       }
     }
 
     std::vector<PointCloud2> pcd2_buffer;
     std::vector<CustomMsg> custom_buffer;
+    uint32_t sampling_lidars = 0;
 
     for (uint32_t i = 0; i < lds_->lidar_count_; i++) {
       uint32_t lidar_id = i;
@@ -166,6 +201,7 @@ void Lddc::DistributePointCloudData(void) {
       if ((kConnectStateSampling != lidar->connect_state) || (p_queue == nullptr)) {
         continue;
       }
+      ++sampling_lidars;
       PollingLidarPointCloudData(lidar_id, lidar, pcd2_buffer, custom_buffer);
       if (merge_pointcloud_ &&
           p_queue->storage_packet.load(std::memory_order_acquire) != nullptr &&
@@ -176,14 +212,22 @@ void Lddc::DistributePointCloudData(void) {
 
     if (kOutputToRos == output_type_) {
       if (merge_pointcloud_ && kPointCloud2Msg == transfer_format_ && !pcd2_buffer.empty()) {
+        if (sampling_lidars > 1 && pcd2_buffer.size() < sampling_lidars) {
+          merge_partial_count_.fetch_add(1, std::memory_order_relaxed);
+        }
         PointCloud2 merged_cloud = MergeMessages(pcd2_buffer);
         if (merged_pcd_pub_) {
           merged_pcd_pub_->publish(merged_cloud);
+          RecordPcdPublish(merged_cloud.width);
         }
       } else if (merge_pointcloud_ && kLivoxCustomMsg == transfer_format_ && !custom_buffer.empty()) {
+        if (sampling_lidars > 1 && custom_buffer.size() < sampling_lidars) {
+          merge_partial_count_.fetch_add(1, std::memory_order_relaxed);
+        }
         CustomMsg merged_msg = MergeMessages(custom_buffer);
         if (merged_custom_pub_) {
           merged_custom_pub_->publish(merged_msg);
+          RecordPcdPublish(merged_msg.point_num);
         }
       }
     }
@@ -275,7 +319,17 @@ void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index, std::vector<
   if (!merge_pointcloud_ && kOutputToRos == output_type_) {
     auto pub = GetCurrentPcd2Publisher(index);
     size_t& sub_count = use_multi_topic_ ? private_pub_sub_count_[index] : global_pub_sub_count_;
-    if (!HasSubscribers(pub.get(), sub_count)) {
+    bool has_subs = HasSubscribers(pub.get(), sub_count);
+    if (use_multi_topic_) {
+      size_t total_subs = 0;
+      for (uint32_t i = 0; i < lds_->lidar_count_; ++i) total_subs += private_pub_sub_count_[i];
+      last_pcd_sub_count_.store(total_subs, std::memory_order_relaxed);
+      if (total_subs == 0) last_pcd_pub_ns_.store(0, std::memory_order_relaxed);
+    } else {
+      last_pcd_sub_count_.store(global_pub_sub_count_, std::memory_order_relaxed);
+      if (!has_subs) last_pcd_pub_ns_.store(0, std::memory_order_relaxed);
+    }
+    if (!has_subs) {
       while (!lds_->IsRequestExit() && !QueueIsEmpty(queue)) {
         QueuePopUpdate(queue);
       }
@@ -308,7 +362,17 @@ void Lddc::PublishCustomPointcloud(LidarDataQueue *queue, uint8_t index, std::ve
   if (!merge_pointcloud_ && kOutputToRos == output_type_) {
     auto pub = GetCurrentCustomPublisher(index);
     size_t& sub_count = use_multi_topic_ ? private_pub_sub_count_[index] : global_pub_sub_count_;
-    if (!HasSubscribers(pub.get(), sub_count)) {
+    bool has_subs = HasSubscribers(pub.get(), sub_count);
+    if (use_multi_topic_) {
+      size_t total_subs = 0;
+      for (uint32_t i = 0; i < lds_->lidar_count_; ++i) total_subs += private_pub_sub_count_[i];
+      last_pcd_sub_count_.store(total_subs, std::memory_order_relaxed);
+      if (total_subs == 0) last_pcd_pub_ns_.store(0, std::memory_order_relaxed);
+    } else {
+      last_pcd_sub_count_.store(global_pub_sub_count_, std::memory_order_relaxed);
+      if (!has_subs) last_pcd_pub_ns_.store(0, std::memory_order_relaxed);
+    }
+    if (!has_subs) {
       while (!lds_->IsRequestExit() && !QueueIsEmpty(queue)) {
         QueuePopUpdate(queue);
       }
@@ -462,6 +526,7 @@ void Lddc::PublishPointcloud2Data(const uint8_t index, const uint64_t timestamp,
 
   if (kOutputToRos == output_type_ && publisher_ptr) {
     publisher_ptr->publish(cloud);
+    RecordPcdPublish(cloud.width);
   }
 }
 
@@ -507,6 +572,7 @@ void Lddc::PublishCustomPointData(const CustomMsg& livox_msg, const uint8_t inde
 
   if (kOutputToRos == output_type_ && publisher_ptr) {
     publisher_ptr->publish(livox_msg);
+    RecordPcdPublish(livox_msg.point_num);
   }
 }
 
@@ -694,6 +760,7 @@ PointCloud2 Lddc::MergeMessages(std::vector<PointCloud2>& buffer) {
     const size_t n = single.data.size() / sizeof(LivoxPointXyzrtlt);
     auto* pts = reinterpret_cast<LivoxPointXyzrtlt*>(single.data.data());
     if (!std::is_sorted(pts, pts + n, cmp)) {
+      merge_sort_fallback_count_.fetch_add(1, std::memory_order_relaxed);
       std::sort(pts, pts + n, cmp);
     }
     return single;
@@ -708,14 +775,23 @@ PointCloud2 Lddc::MergeMessages(std::vector<PointCloud2>& buffer) {
   merged.is_dense = buffer[0].is_dense;
 
   rclcpp::Time min_stamp = buffer[0].header.stamp;
+  rclcpp::Time max_stamp = min_stamp;
   size_t total_data_size = 0;
   uint32_t total_width = 0;
   for (const auto& cloud : buffer) {
-    if (rclcpp::Time(cloud.header.stamp) < min_stamp) {
-      min_stamp = cloud.header.stamp;
+    rclcpp::Time st(cloud.header.stamp);
+    if (st < min_stamp) {
+      min_stamp = st;
+    }
+    if (st > max_stamp) {
+      max_stamp = st;
     }
     total_data_size += cloud.data.size();
     total_width += cloud.width;
+  }
+  int64_t skew_ns = (max_stamp - min_stamp).nanoseconds();
+  if (skew_ns > 0) {
+    UpdateAtomicMax(merge_skew_max_us_, static_cast<uint64_t>(skew_ns / 1000));
   }
   merged.header.stamp = min_stamp;
   merged.width = total_width;
@@ -737,6 +813,7 @@ PointCloud2 Lddc::MergeMessages(std::vector<PointCloud2>& buffer) {
     }
   }
 
+  merge_sort_fallback_count_.fetch_add(1, std::memory_order_relaxed);
   size_t offset = 0;
   for (const auto& cloud : buffer) {
     if (!cloud.data.empty()) {
@@ -758,6 +835,7 @@ CustomMsg Lddc::MergeMessages(std::vector<CustomMsg>& buffer) {
   if (buffer.size() == 1) {
     CustomMsg single = std::move(buffer[0]);
     if (!std::is_sorted(single.points.begin(), single.points.end(), cmp)) {
+      merge_sort_fallback_count_.fetch_add(1, std::memory_order_relaxed);
       std::sort(single.points.begin(), single.points.end(), cmp);
     }
     return single;
@@ -768,12 +846,19 @@ CustomMsg Lddc::MergeMessages(std::vector<CustomMsg>& buffer) {
   merged.lidar_id = buffer[0].lidar_id;
 
   uint64_t min_timebase = buffer[0].timebase;
+  uint64_t max_timebase = min_timebase;
   size_t min_idx = 0;
   for (size_t i = 1; i < buffer.size(); ++i) {
     if (buffer[i].timebase < min_timebase) {
       min_timebase = buffer[i].timebase;
       min_idx = i;
     }
+    if (buffer[i].timebase > max_timebase) {
+      max_timebase = buffer[i].timebase;
+    }
+  }
+  if (max_timebase > min_timebase) {
+    UpdateAtomicMax(merge_skew_max_us_, (max_timebase - min_timebase) / 1000);
   }
   merged.timebase = min_timebase;
   merged.header.stamp = buffer[min_idx].header.stamp;
@@ -809,6 +894,7 @@ CustomMsg Lddc::MergeMessages(std::vector<CustomMsg>& buffer) {
     }
   }
   if (!std::is_sorted(merged.points.begin(), merged.points.end(), cmp)) {
+    merge_sort_fallback_count_.fetch_add(1, std::memory_order_relaxed);
     std::sort(merged.points.begin(), merged.points.end(), cmp);
   }
 

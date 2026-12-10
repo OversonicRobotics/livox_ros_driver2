@@ -59,7 +59,18 @@ void PubHandler::Uninit() {
   raw_packet_queue_.clear();
   lidar_process_handlers_.clear();
   lidar_time_sync_.clear();
+  {
+    std::lock_guard<std::mutex> lock(sync_diag_mutex_);
+    lidar_time_sync_snapshot_.clear();
+  }
+  raw_packet_queue_drops_.store(0, std::memory_order_relaxed);
+  raw_packet_queue_peak_.store(0, std::memory_order_relaxed);
   first_pub_ = true;
+}
+
+std::map<uint32_t, bool> PubHandler::GetTimeSyncSnapshot() const {
+  std::lock_guard<std::mutex> lock(sync_diag_mutex_);
+  return lidar_time_sync_snapshot_;
 }
 
 void PubHandler::RequestExit() {
@@ -162,8 +173,15 @@ void PubHandler::OnLivoxLidarPointCloudCallback(uint32_t handle, const uint8_t d
     std::unique_lock<std::mutex> lock(self->packet_mutex_);
     if (self->raw_packet_queue_.size() >= 4096) {
       self->raw_packet_queue_.pop_front();
+      self->raw_packet_queue_drops_.fetch_add(1, std::memory_order_relaxed);
     }
     self->raw_packet_queue_.push_back(std::move(packet));
+    uint32_t qsize = static_cast<uint32_t>(self->raw_packet_queue_.size());
+    uint32_t prev_peak = self->raw_packet_queue_peak_.load(std::memory_order_relaxed);
+    while (qsize > prev_peak &&
+           !self->raw_packet_queue_peak_.compare_exchange_weak(
+               prev_peak, qsize, std::memory_order_relaxed)) {
+    }
   }
     self->packet_condition_.notify_one();
 
@@ -301,7 +319,12 @@ void PubHandler::RawDataProcess() {
     }
     uint32_t id = 0;
     GetLidarId(raw_data.lidar_type, raw_data.handle, id);
-    lidar_time_sync_[id] = raw_data.is_time_sync;
+    auto sync_it = lidar_time_sync_.find(id);
+    if (sync_it == lidar_time_sync_.end() || sync_it->second != raw_data.is_time_sync) {
+      lidar_time_sync_[id] = raw_data.is_time_sync;
+      std::lock_guard<std::mutex> lock(sync_diag_mutex_);
+      lidar_time_sync_snapshot_[id] = raw_data.is_time_sync;
+    }
     auto it = lidar_process_handlers_.find(id);
     if (it == lidar_process_handlers_.end()) {
       auto handler = std::make_unique<LidarPubHandler>();
