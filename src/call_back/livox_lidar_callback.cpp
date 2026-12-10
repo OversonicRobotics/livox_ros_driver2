@@ -51,6 +51,22 @@ static std::map<uint32_t, int> dual_emit_retries;
 static std::map<uint32_t, int> attitude_retries;
 static std::map<uint32_t, int> imu_enable_retries;
 
+void LivoxLidarCallback::ResetRetries() {
+  {
+    std::lock_guard<std::mutex> lock(work_mode_mutex);
+    work_mode_retries.clear();
+  }
+  {
+    std::lock_guard<std::mutex> lock(config_retries_mutex);
+    data_type_retries.clear();
+    pattern_mode_retries.clear();
+    blind_spot_retries.clear();
+    dual_emit_retries.clear();
+    attitude_retries.clear();
+    imu_enable_retries.clear();
+  }
+}
+
 
 void LivoxLidarCallback::LidarInfoChangeCallback(const uint32_t handle,
                                                  const LivoxLidarInfo* info,

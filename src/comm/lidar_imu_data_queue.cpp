@@ -64,7 +64,7 @@ bool LidarImuDataQueue::Empty() {
 }
 
 void LidarImuDataQueue::Clear() {
-  std::list<ImuData> tmp_imu_data_queue;
+  std::deque<ImuData> tmp_imu_data_queue;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     imu_data_queue_.swap(tmp_imu_data_queue);

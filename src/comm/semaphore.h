@@ -36,6 +36,7 @@ class Semaphore {
   explicit Semaphore(int count = 0) : count_(count) {
   }
   void Signal();
+  void SignalOnce();
   void Wait();
   int GetCount() {
     return count_.load();

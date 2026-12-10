@@ -111,4 +111,9 @@ void CacheIndex::ResetIndex(LidarDevice *lidar) {
   }
 }
 
+void CacheIndex::Clear() {
+  std::lock_guard<std::mutex> lock(index_mutex_);
+  slots_.fill(IndexSlot{});
+}
+
 } // namespace

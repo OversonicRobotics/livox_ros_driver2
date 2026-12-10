@@ -25,7 +25,7 @@
 #ifndef LIVOX_ROS_DRIVER_LIDAR_IMU_DATA_QUEUE_H_
 #define LIVOX_ROS_DRIVER_LIDAR_IMU_DATA_QUEUE_H_
 
-#include <list>
+#include <deque>
 #include <mutex>
 #include <cstdint>
 
@@ -68,7 +68,7 @@ class LidarImuDataQueue {
 
  private:
   std::mutex mutex_;
-  std::list<ImuData> imu_data_queue_;
+  std::deque<ImuData> imu_data_queue_;
 };
 
 } // namespace

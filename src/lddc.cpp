@@ -37,43 +37,22 @@
 
 #include "driver_node.h"
 #include "lds_lidar.h"
-#include <map>
-#include <mutex>
 
 namespace livox_ros {
 
-static bool HasSubscribers(const PublisherPtr& pub) {
+static bool HasSubscribers(const rclcpp::PublisherBase* pub, size_t& last_count) {
   if (!pub) return false;
 
   size_t count = pub->get_subscription_count() + pub->get_intra_process_subscription_count();
-
-  static std::map<void*, size_t> pub_counts;
-  static std::mutex pub_counts_mutex;
-
-  void* pub_ptr = pub.get();
-  bool changed = false;
-  size_t old_count = 0;
-
-  {
-    std::lock_guard<std::mutex> lock(pub_counts_mutex);
-    if (pub_counts.find(pub_ptr) == pub_counts.end()) {
-      pub_counts[pub_ptr] = 0;
-    }
-    if (pub_counts[pub_ptr] != count) {
-      old_count = pub_counts[pub_ptr];
-      pub_counts[pub_ptr] = count;
-      changed = true;
-    }
-  }
-
-  if (changed) {
-    if (count > old_count) {
+  if (count != last_count) {
+    if (count > last_count) {
       std::cout << "[livox_ros_driver2] Subscriber connected to topic '" << pub->get_topic_name()
                 << "' (Total: " << count << ")" << std::endl;
     } else {
       std::cout << "[livox_ros_driver2] Subscriber disconnected from topic '" << pub->get_topic_name()
                 << "' (Total: " << count << ")" << std::endl;
     }
+    last_count = count;
   }
 
   return count > 0;
@@ -140,9 +119,9 @@ void Lddc::DistributePointCloudData(void) {
     if (kOutputToRos == output_type_) {
       bool has_subs = false;
       if (kPointCloud2Msg == transfer_format_) {
-        has_subs = HasSubscribers(merged_pcd_pub_);
+        has_subs = HasSubscribers(merged_pcd_pub_.get(), merged_pcd_sub_count_);
       } else if (kLivoxCustomMsg == transfer_format_) {
-        has_subs = HasSubscribers(merged_custom_pub_);
+        has_subs = HasSubscribers(merged_custom_pub_.get(), merged_custom_sub_count_);
       }
 
       if (!has_subs) {
@@ -271,9 +250,13 @@ void Lddc::PollingLidarPointCloudData(uint8_t index, LidarDevice *lidar,
 
 void Lddc::PollingLidarImuData(uint8_t index, LidarDevice *lidar) {
   LidarImuDataQueue& p_queue = lidar->imu_data;
-  if (kOutputToRos == output_type_ && !HasSubscribers(GetCurrentImuPublisher(index))) {
-    p_queue.Clear();
-    return;
+  if (kOutputToRos == output_type_) {
+    auto pub = GetCurrentImuPublisher(index);
+    size_t& sub_count = use_multi_topic_ ? private_imu_sub_count_[index] : global_imu_sub_count_;
+    if (!HasSubscribers(pub.get(), sub_count)) {
+      p_queue.Clear();
+      return;
+    }
   }
 
   while (!lds_->IsRequestExit() && !p_queue.Empty()) {
@@ -290,8 +273,9 @@ void Lddc::PrepareExit(void) {
 
 void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index, std::vector<PointCloud2>& pcd2_buffer) {
   if (!merge_pointcloud_ && kOutputToRos == output_type_) {
-    PublisherPtr pub = GetCurrentPublisher(index);
-    if (!HasSubscribers(pub)) {
+    auto pub = GetCurrentPcd2Publisher(index);
+    size_t& sub_count = use_multi_topic_ ? private_pub_sub_count_[index] : global_pub_sub_count_;
+    if (!HasSubscribers(pub.get(), sub_count)) {
       while (!lds_->IsRequestExit() && !QueueIsEmpty(queue)) {
         QueuePopUpdate(queue);
       }
@@ -322,8 +306,9 @@ void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index, std::vector<
 
 void Lddc::PublishCustomPointcloud(LidarDataQueue *queue, uint8_t index, std::vector<CustomMsg>& custom_buffer) {
   if (!merge_pointcloud_ && kOutputToRos == output_type_) {
-    PublisherPtr pub = GetCurrentPublisher(index);
-    if (!HasSubscribers(pub)) {
+    auto pub = GetCurrentCustomPublisher(index);
+    size_t& sub_count = use_multi_topic_ ? private_pub_sub_count_[index] : global_pub_sub_count_;
+    if (!HasSubscribers(pub.get(), sub_count)) {
       while (!lds_->IsRequestExit() && !QueueIsEmpty(queue)) {
         QueuePopUpdate(queue);
       }
@@ -460,23 +445,20 @@ void Lddc::InitPointcloud2Msg(const StoragePacket& pkg, PointCloud2& cloud, uint
 
   cloud.header.stamp = rclcpp::Time(timestamp);
 
-  std::vector<LivoxPointXyzrtlt> points;
-  points.reserve(pkg.points_num);
+  cloud.data.resize(pkg.points_num * sizeof(LivoxPointXyzrtlt));
+  uint8_t* dst = cloud.data.data();
   for (size_t i = 0; i < pkg.points_num; ++i) {
     LivoxPointXyzrtlt point;
     point.x = pkg.points[i].x;
     point.y = pkg.points[i].y;
     point.z = pkg.points[i].z;
     point.timestamp = static_cast<double>(pkg.points[i].offset_time);
-    points.push_back(std::move(point));
+    memcpy(dst + i * sizeof(LivoxPointXyzrtlt), &point, sizeof(LivoxPointXyzrtlt));
   }
-  cloud.data.resize(pkg.points_num * sizeof(LivoxPointXyzrtlt));
-  memcpy(cloud.data.data(), points.data(), pkg.points_num * sizeof(LivoxPointXyzrtlt));
 }
 
 void Lddc::PublishPointcloud2Data(const uint8_t index, const uint64_t timestamp, const PointCloud2& cloud) {
-  Publisher<PointCloud2>::SharedPtr publisher_ptr =
-    std::dynamic_pointer_cast<Publisher<PointCloud2>>(GetCurrentPublisher(index));
+  auto publisher_ptr = GetCurrentPcd2Publisher(index);
 
   if (kOutputToRos == output_type_ && publisher_ptr) {
     publisher_ptr->publish(cloud);
@@ -521,7 +503,7 @@ void Lddc::FillPointsToCustomMsg(CustomMsg& livox_msg, const StoragePacket& pkg)
 }
 
 void Lddc::PublishCustomPointData(const CustomMsg& livox_msg, const uint8_t index) {
-  Publisher<CustomMsg>::SharedPtr publisher_ptr = std::dynamic_pointer_cast<Publisher<CustomMsg>>(GetCurrentPublisher(index));
+  auto publisher_ptr = GetCurrentCustomPublisher(index);
 
   if (kOutputToRos == output_type_ && publisher_ptr) {
     publisher_ptr->publish(livox_msg);
@@ -549,27 +531,31 @@ void Lddc::InitImuMsg(const ImuData& imu_data, ImuMsg& imu_msg, uint64_t& timest
   timestamp = imu_data.time_stamp;
   imu_msg.header.stamp = rclcpp::Time(timestamp);  // to ros time stamp
 
-  const ExtParameter& ext = lds_->lidars_[index].livox_config.extrinsic_param;
-  const double roll  = ext.roll  * M_PI / 180.0;
-  const double pitch = ext.pitch * M_PI / 180.0;
-  const double yaw   = ext.yaw   * M_PI / 180.0;
+  ImuRotMatrix& rot = imu_rot_cache_[index];
+  if (!rot.initialized) {
+    const ExtParameter& ext = lds_->lidars_[index].livox_config.extrinsic_param;
+    const double roll  = ext.roll  * M_PI / 180.0;
+    const double pitch = ext.pitch * M_PI / 180.0;
+    const double yaw   = ext.yaw   * M_PI / 180.0;
 
-  const double cr = cos(roll),  sr = sin(roll);
-  const double cp = cos(pitch), sp = sin(pitch);
-  const double cy = cos(yaw),   sy = sin(yaw);
+    const double cr = cos(roll),  sr = sin(roll);
+    const double cp = cos(pitch), sp = sin(pitch);
+    const double cy = cos(yaw),   sy = sin(yaw);
 
-  // ZYX rotation matrix (same convention as pub_handler SetLidarsExtParam)
-  const double r00 = cp * cy,  r01 = sr * sp * cy - cr * sy,  r02 = cr * sp * cy + sr * sy;
-  const double r10 = cp * sy,  r11 = sr * sp * sy + cr * cy,  r12 = cr * sp * sy - sr * cy;
-  const double r20 = -sp,      r21 = sr * cp,                 r22 = cr * cp;
+    // ZYX rotation matrix (same convention as pub_handler SetLidarsExtParam)
+    rot.r[0][0] = cp * cy;  rot.r[0][1] = sr * sp * cy - cr * sy;  rot.r[0][2] = cr * sp * cy + sr * sy;
+    rot.r[1][0] = cp * sy;  rot.r[1][1] = sr * sp * sy + cr * cy;  rot.r[1][2] = cr * sp * sy - sr * cy;
+    rot.r[2][0] = -sp;      rot.r[2][1] = sr * cp;                 rot.r[2][2] = cr * cp;
+    rot.initialized = true;
+  }
 
-  imu_msg.angular_velocity.x = r00 * imu_data.gyro_x + r01 * imu_data.gyro_y + r02 * imu_data.gyro_z;
-  imu_msg.angular_velocity.y = r10 * imu_data.gyro_x + r11 * imu_data.gyro_y + r12 * imu_data.gyro_z;
-  imu_msg.angular_velocity.z = r20 * imu_data.gyro_x + r21 * imu_data.gyro_y + r22 * imu_data.gyro_z;
+  imu_msg.angular_velocity.x = rot.r[0][0] * imu_data.gyro_x + rot.r[0][1] * imu_data.gyro_y + rot.r[0][2] * imu_data.gyro_z;
+  imu_msg.angular_velocity.y = rot.r[1][0] * imu_data.gyro_x + rot.r[1][1] * imu_data.gyro_y + rot.r[1][2] * imu_data.gyro_z;
+  imu_msg.angular_velocity.z = rot.r[2][0] * imu_data.gyro_x + rot.r[2][1] * imu_data.gyro_y + rot.r[2][2] * imu_data.gyro_z;
 
-  imu_msg.linear_acceleration.x = 9.81 * (r00 * imu_data.acc_x + r01 * imu_data.acc_y + r02 * imu_data.acc_z);
-  imu_msg.linear_acceleration.y = 9.81 * (r10 * imu_data.acc_x + r11 * imu_data.acc_y + r12 * imu_data.acc_z);
-  imu_msg.linear_acceleration.z = 9.81 * (r20 * imu_data.acc_x + r21 * imu_data.acc_y + r22 * imu_data.acc_z);
+  imu_msg.linear_acceleration.x = 9.81 * (rot.r[0][0] * imu_data.acc_x + rot.r[0][1] * imu_data.acc_y + rot.r[0][2] * imu_data.acc_z);
+  imu_msg.linear_acceleration.y = 9.81 * (rot.r[1][0] * imu_data.acc_x + rot.r[1][1] * imu_data.acc_y + rot.r[1][2] * imu_data.acc_z);
+  imu_msg.linear_acceleration.z = 9.81 * (rot.r[2][0] * imu_data.acc_x + rot.r[2][1] * imu_data.acc_y + rot.r[2][2] * imu_data.acc_z);
 
   imu_msg.orientation_covariance[0] = -1.0;
 }
@@ -585,7 +571,7 @@ void Lddc::PublishImuData(LidarImuDataQueue& imu_data_queue, const uint8_t index
   uint64_t timestamp;
   InitImuMsg(imu_data, imu_msg, timestamp, index);
 
-  Publisher<ImuMsg>::SharedPtr publisher_ptr = std::dynamic_pointer_cast<Publisher<ImuMsg>>(GetCurrentImuPublisher(index));
+  auto publisher_ptr = GetCurrentImuPublisher(index);
 
   if (kOutputToRos == output_type_ && publisher_ptr) {
     publisher_ptr->publish(imu_msg);
@@ -616,10 +602,10 @@ std::shared_ptr<rclcpp::PublisherBase> Lddc::CreatePublisher(uint8_t msg_type,
     }
 }
 
-std::shared_ptr<rclcpp::PublisherBase> Lddc::GetCurrentPublisher(uint8_t handle) {
+Publisher<PointCloud2>::SharedPtr Lddc::GetCurrentPcd2Publisher(uint8_t handle) {
   uint32_t queue_size = kMinEthPacketQueueSize;
   if (use_multi_topic_) {
-    if (!private_pub_[handle]) {
+    if (!private_pcd2_pub_[handle]) {
       char name_str[48];
       memset(name_str, 0, sizeof(name_str));
 
@@ -628,20 +614,49 @@ std::shared_ptr<rclcpp::PublisherBase> Lddc::GetCurrentPublisher(uint8_t handle)
           ReplacePeriodByUnderline(ip_string).c_str());
       std::string topic_name(name_str);
       queue_size = queue_size * 2; // queue size is 64 for only one lidar
-      private_pub_[handle] = CreatePublisher(transfer_format_, topic_name, queue_size);
+      private_pcd2_pub_[handle] = std::dynamic_pointer_cast<Publisher<PointCloud2>>(
+          CreatePublisher(kPointCloud2Msg, topic_name, queue_size));
     }
-    return private_pub_[handle];
+    return private_pcd2_pub_[handle];
   } else {
-    if (!global_pub_) {
+    if (!global_pcd2_pub_) {
       std::string topic_name("livox/lidar");
       queue_size = queue_size * 8; // shared queue size is 256, for all lidars
-      global_pub_ = CreatePublisher(transfer_format_, topic_name, queue_size);
+      global_pcd2_pub_ = std::dynamic_pointer_cast<Publisher<PointCloud2>>(
+          CreatePublisher(kPointCloud2Msg, topic_name, queue_size));
     }
-    return global_pub_;
+    return global_pcd2_pub_;
   }
 }
 
-std::shared_ptr<rclcpp::PublisherBase> Lddc::GetCurrentImuPublisher(uint8_t handle) {
+Publisher<CustomMsg>::SharedPtr Lddc::GetCurrentCustomPublisher(uint8_t handle) {
+  uint32_t queue_size = kMinEthPacketQueueSize;
+  if (use_multi_topic_) {
+    if (!private_custom_pub_[handle]) {
+      char name_str[48];
+      memset(name_str, 0, sizeof(name_str));
+
+      std::string ip_string = IpNumToString(lds_->lidars_[handle].handle);
+      snprintf(name_str, sizeof(name_str), "livox/lidar_%s",
+          ReplacePeriodByUnderline(ip_string).c_str());
+      std::string topic_name(name_str);
+      queue_size = queue_size * 2; // queue size is 64 for only one lidar
+      private_custom_pub_[handle] = std::dynamic_pointer_cast<Publisher<CustomMsg>>(
+          CreatePublisher(kLivoxCustomMsg, topic_name, queue_size));
+    }
+    return private_custom_pub_[handle];
+  } else {
+    if (!global_custom_pub_) {
+      std::string topic_name("livox/lidar");
+      queue_size = queue_size * 8; // shared queue size is 256, for all lidars
+      global_custom_pub_ = std::dynamic_pointer_cast<Publisher<CustomMsg>>(
+          CreatePublisher(kLivoxCustomMsg, topic_name, queue_size));
+    }
+    return global_custom_pub_;
+  }
+}
+
+Publisher<ImuMsg>::SharedPtr Lddc::GetCurrentImuPublisher(uint8_t handle) {
   uint32_t queue_size = kMinEthPacketQueueSize;
   if (use_multi_topic_) {
     if (!private_imu_pub_[handle]) {
@@ -652,20 +667,22 @@ std::shared_ptr<rclcpp::PublisherBase> Lddc::GetCurrentImuPublisher(uint8_t hand
           ReplacePeriodByUnderline(ip_string).c_str());
       std::string topic_name(name_str);
       queue_size = queue_size * 2; // queue size is 64 for only one lidar
-      private_imu_pub_[handle] = CreatePublisher(kLivoxImuMsg, topic_name, queue_size);
+      private_imu_pub_[handle] = std::dynamic_pointer_cast<Publisher<ImuMsg>>(
+          CreatePublisher(kLivoxImuMsg, topic_name, queue_size));
     }
     return private_imu_pub_[handle];
   } else {
     if (!global_imu_pub_) {
       std::string topic_name("livox/imu");
       queue_size = queue_size * 8; // shared queue size is 256, for all lidars
-      global_imu_pub_ = CreatePublisher(kLivoxImuMsg, topic_name, queue_size);
+      global_imu_pub_ = std::dynamic_pointer_cast<Publisher<ImuMsg>>(
+          CreatePublisher(kLivoxImuMsg, topic_name, queue_size));
     }
     return global_imu_pub_;
   }
 }
 
-PointCloud2 Lddc::MergeMessages(const std::vector<PointCloud2>& buffer) {
+PointCloud2 Lddc::MergeMessages(std::vector<PointCloud2>& buffer) {
   if (buffer.empty()) return PointCloud2();
 
   auto cmp = [](const LivoxPointXyzrtlt& a, const LivoxPointXyzrtlt& b) {
@@ -673,7 +690,7 @@ PointCloud2 Lddc::MergeMessages(const std::vector<PointCloud2>& buffer) {
   };
 
   if (buffer.size() == 1) {
-    PointCloud2 single = buffer[0];
+    PointCloud2 single = std::move(buffer[0]);
     const size_t n = single.data.size() / sizeof(LivoxPointXyzrtlt);
     auto* pts = reinterpret_cast<LivoxPointXyzrtlt*>(single.data.data());
     if (!std::is_sorted(pts, pts + n, cmp)) {
@@ -731,10 +748,24 @@ PointCloud2 Lddc::MergeMessages(const std::vector<PointCloud2>& buffer) {
   return merged;
 }
 
-CustomMsg Lddc::MergeMessages(const std::vector<CustomMsg>& buffer) {
+CustomMsg Lddc::MergeMessages(std::vector<CustomMsg>& buffer) {
   if (buffer.empty()) return CustomMsg();
 
-  CustomMsg merged = buffer[0];
+  auto cmp = [](const CustomPoint& a, const CustomPoint& b) {
+    return a.offset_time < b.offset_time;
+  };
+
+  if (buffer.size() == 1) {
+    CustomMsg single = std::move(buffer[0]);
+    if (!std::is_sorted(single.points.begin(), single.points.end(), cmp)) {
+      std::sort(single.points.begin(), single.points.end(), cmp);
+    }
+    return single;
+  }
+
+  CustomMsg merged;
+  merged.header = buffer[0].header;
+  merged.lidar_id = buffer[0].lidar_id;
 
   uint64_t min_timebase = buffer[0].timebase;
   size_t min_idx = 0;
@@ -746,9 +777,7 @@ CustomMsg Lddc::MergeMessages(const std::vector<CustomMsg>& buffer) {
   }
   merged.timebase = min_timebase;
   merged.header.stamp = buffer[min_idx].header.stamp;
-
   merged.point_num = 0;
-  merged.points.clear();
 
   size_t total_points = 0;
   for (const auto& msg : buffer) {
@@ -771,9 +800,6 @@ CustomMsg Lddc::MergeMessages(const std::vector<CustomMsg>& buffer) {
     merged.point_num += msg.point_num;
   }
 
-  auto cmp = [](const CustomPoint& a, const CustomPoint& b) {
-    return a.offset_time < b.offset_time;
-  };
   if (buffer.size() == 2) {
     auto mid = merged.points.begin() + buffer[0].points.size();
     if (std::is_sorted(merged.points.begin(), mid, cmp) &&

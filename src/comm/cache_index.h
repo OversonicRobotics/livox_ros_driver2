@@ -41,6 +41,7 @@ class CacheIndex {
   int8_t GenerateIndexKey(const uint8_t livox_lidar_type, const uint32_t handle, uint64_t& key);
   int8_t LvxGetIndex(const uint8_t livox_lidar_type, const uint32_t handle, uint8_t& index);
   void ResetIndex(LidarDevice *lidar);
+  void Clear();
 
  private:
   struct IndexSlot {

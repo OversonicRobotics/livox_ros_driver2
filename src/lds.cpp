@@ -57,8 +57,12 @@ void Lds::ResetLidar(LidarDevice *lidar, uint8_t data_src) {
   DeInitQueue(&lidar->data);
   lidar->imu_data.Clear();
 
+  lidar->lidar_type = 0;
+  lidar->handle = 0;
   lidar->data_src = data_src;
   lidar->connect_state = kConnectStateOff;
+  lidar->firmware_ver = 0;
+  lidar->livox_config = {};
 }
 
 void Lds::SetLidarDataSrc(LidarDevice *lidar, uint8_t data_src) {
@@ -116,11 +120,7 @@ void Lds::StorageImuData(ImuData* imu_data) {
   LidarDevice *p_lidar = &lidars_[index];
   LidarImuDataQueue* imu_queue = &p_lidar->imu_data;
   imu_queue->Push(imu_data);
-  if (!imu_queue->Empty()) {
-    if (imu_semaphore_.GetCount() <= 0) {
-      imu_semaphore_.Signal();
-    }
-  }
+  imu_semaphore_.SignalOnce();
 }
 
 void Lds::StorageLvxPointData(PointFrame* frame) {
@@ -145,9 +145,7 @@ void Lds::StorageLvxPointData(PointFrame* frame) {
     PushLidarData(&lidar_point, index, base_time);
   }
   if (lidar_number > 0) {
-    if (pcd_semaphore_.GetCount() <= 0) {
-      pcd_semaphore_.Signal();
-    }
+    pcd_semaphore_.SignalOnce();
   }
 }
 
@@ -172,9 +170,7 @@ void Lds::StoragePointData(PointFrame* frame) {
     PushLidarData(&lidar_point, index, base_time);
   }
   if (lidar_number > 0) {
-    if (pcd_semaphore_.GetCount() <= 0) {
-      pcd_semaphore_.Signal();
-    }
+    pcd_semaphore_.SignalOnce();
   }
 }
 

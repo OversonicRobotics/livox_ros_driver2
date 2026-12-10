@@ -24,6 +24,7 @@
 
 #include "pub_handler.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <chrono>
 #include <iostream>
@@ -404,10 +405,102 @@ void LidarPubHandler::LivoxLidarPointCloudProcess(RawPacket & pkt) {
   }
 }
 
+void LidarPubHandler::UpdateFovCache() {
+  fov_reject_all_ = false;
+  check_yaw_ = false;
+  yaw_is_reflex_ = false;
+  yaw_is_zero_span_ = false;
+  check_pitch_min_ = false;
+  check_pitch_max_ = false;
+
+  if (fov_en_ == 0) {
+    return;
+  }
+
+  if (fov_cfg0_.pitch_start > fov_cfg0_.pitch_stop ||
+      fov_cfg0_.pitch_start > 9000 || fov_cfg0_.pitch_stop < -9000) {
+    fov_reject_all_ = true;
+    return;
+  }
+
+  if (fov_cfg0_.pitch_start > -9000) {
+    check_pitch_min_ = true;
+    if (fov_cfg0_.pitch_start < 9000) {
+      const double t = std::tan((fov_cfg0_.pitch_start / 100.0) * PI / 180.0);
+      pitch_k_min_ = t * std::abs(t);
+    }
+  }
+
+  if (fov_cfg0_.pitch_stop < 9000) {
+    check_pitch_max_ = true;
+    if (fov_cfg0_.pitch_stop > -9000) {
+      const double t = std::tan((fov_cfg0_.pitch_stop / 100.0) * PI / 180.0);
+      pitch_k_max_ = t * std::abs(t);
+    }
+  }
+
+  int32_t yaw_span = 0;
+  if (fov_cfg0_.yaw_start <= fov_cfg0_.yaw_stop) {
+    yaw_span = fov_cfg0_.yaw_stop - fov_cfg0_.yaw_start;
+  } else {
+    yaw_span = (36000 - fov_cfg0_.yaw_start) + fov_cfg0_.yaw_stop;
+  }
+
+  if (yaw_span < 36000) {
+    check_yaw_ = true;
+    yaw_is_reflex_ = (yaw_span > 18000);
+    yaw_is_zero_span_ = (yaw_span == 0);
+    const double rad_start = (fov_cfg0_.yaw_start / 100.0) * PI / 180.0;
+    const double rad_stop = (fov_cfg0_.yaw_stop / 100.0) * PI / 180.0;
+    yaw_cos_start_ = std::cos(rad_start);
+    yaw_sin_start_ = std::sin(rad_start);
+    yaw_cos_stop_ = std::cos(rad_stop);
+    yaw_sin_stop_ = std::sin(rad_stop);
+  }
+}
+
+inline bool LidarPubHandler::PassCartesianFov(double x, double y, double z) const {
+  if (fov_reject_all_) {
+    return false;
+  }
+  if (check_yaw_) {
+    const double c0 = yaw_cos_start_ * y - yaw_sin_start_ * x;
+    const double c1 = x * yaw_sin_stop_ - y * yaw_cos_stop_;
+    if (yaw_is_zero_span_) {
+      const double dot = yaw_cos_start_ * x + yaw_sin_start_ * y;
+      if (dot < 0.0 || c0 != 0.0) return false;
+    } else if (yaw_is_reflex_) {
+      if (c0 < 0.0 && c1 < 0.0) return false;
+    } else {
+      if (c0 < 0.0 || c1 < 0.0) return false;
+    }
+  }
+  if (check_pitch_min_ || check_pitch_max_) {
+    const double r_xy2 = x * x + y * y;
+    const double z_ssq = z * std::abs(z);
+    if (check_pitch_min_) {
+      if (fov_cfg0_.pitch_start == 9000) {
+        if (r_xy2 > 0.0 || z <= 0.0) return false;
+      } else if (z_ssq < r_xy2 * pitch_k_min_) {
+        return false;
+      }
+    }
+    if (check_pitch_max_) {
+      if (fov_cfg0_.pitch_stop == -9000) {
+        if (r_xy2 > 0.0 || z >= 0.0) return false;
+      } else if (z_ssq > r_xy2 * pitch_k_max_) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 void LidarPubHandler::SetLidarsExtParam(LidarExtParameter lidar_param) {
   fov_cfg0_ = lidar_param.fov_cfg0;
   fov_en_ = lidar_param.fov_en;
   point_step_ = lidar_param.point_step;
+  UpdateFovCache();
   if (is_set_extrinsic_params_) {
     return;
   }
@@ -453,25 +546,10 @@ void LidarPubHandler::ProcessCartesianHighPoint(RawPacket & pkt) {
 
     if (raw[i].x == 0 && raw[i].y == 0 && raw[i].z == 0) continue;
     if ((raw[i].tag & 0x30) != 0x10 && (raw[i].tag & 0x30) != 0x00) continue;
-    if (fov_en_ != 0) {
-      double phi_rad = std::atan2(raw[i].y, raw[i].x);
-      if (phi_rad < 0) phi_rad += 2 * PI;
-      int32_t yaw_val = phi_rad * 180.0 / PI * 100;
-      bool valid = false;
-      if (fov_cfg0_.yaw_start <= fov_cfg0_.yaw_stop) {
-        valid = (yaw_val >= fov_cfg0_.yaw_start && yaw_val <= fov_cfg0_.yaw_stop);
-      } else {
-        valid = (yaw_val >= fov_cfg0_.yaw_start || yaw_val <= fov_cfg0_.yaw_stop);
-      }
-
-      double r_xy = std::hypot(static_cast<double>(raw[i].x), static_cast<double>(raw[i].y));
-      double pitch_rad = std::atan2(raw[i].z, r_xy);
-      int32_t pitch_val = pitch_rad * 180.0 / PI * 100;
-      if (pitch_val < fov_cfg0_.pitch_start || pitch_val > fov_cfg0_.pitch_stop) {
-        valid = false;
-      }
-
-      if (!valid) continue;
+    if (fov_en_ != 0 && !PassCartesianFov(static_cast<double>(raw[i].x),
+                                          static_cast<double>(raw[i].y),
+                                          static_cast<double>(raw[i].z))) {
+      continue;
     }
 
     if (pkt.extrinsic_enable) {
@@ -513,26 +591,10 @@ void LidarPubHandler::ProcessCartesianLowPoint(RawPacket & pkt) {
 
     if (raw[i].x == 0 && raw[i].y == 0 && raw[i].z == 0) continue;
     if ((raw[i].tag & 0x30) != 0x10 && (raw[i].tag & 0x30) != 0x00) continue;
-
-    if (fov_en_ != 0) {
-      double phi_rad = std::atan2(raw[i].y, raw[i].x);
-      if (phi_rad < 0) phi_rad += 2 * PI;
-      int32_t yaw_val = phi_rad * 180.0 / PI * 100;
-      bool valid = false;
-      if (fov_cfg0_.yaw_start <= fov_cfg0_.yaw_stop) {
-        valid = (yaw_val >= fov_cfg0_.yaw_start && yaw_val <= fov_cfg0_.yaw_stop);
-      } else {
-        valid = (yaw_val >= fov_cfg0_.yaw_start || yaw_val <= fov_cfg0_.yaw_stop);
-      }
-
-      double r_xy = std::hypot(static_cast<double>(raw[i].x), static_cast<double>(raw[i].y));
-      double pitch_rad = std::atan2(raw[i].z, r_xy);
-      int32_t pitch_val = pitch_rad * 180.0 / PI * 100;
-      if (pitch_val < fov_cfg0_.pitch_start || pitch_val > fov_cfg0_.pitch_stop) {
-        valid = false;
-      }
-
-      if (!valid) continue;
+    if (fov_en_ != 0 && !PassCartesianFov(static_cast<double>(raw[i].x),
+                                          static_cast<double>(raw[i].y),
+                                          static_cast<double>(raw[i].z))) {
+      continue;
     }
 
     if (pkt.extrinsic_enable) {

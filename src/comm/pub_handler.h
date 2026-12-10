@@ -59,9 +59,23 @@ class LidarPubHandler {
   void ProcessCartesianHighPoint(RawPacket & pkt);
   void ProcessCartesianLowPoint(RawPacket & pkt);
   void ProcessSphericalPoint(RawPacket & pkt);
+  void UpdateFovCache();
+  inline bool PassCartesianFov(double x, double y, double z) const;
   std::vector<PointXyzlt> points_clouds_;
   FovCfg fov_cfg0_;
   uint8_t fov_en_;
+  bool fov_reject_all_ = false;
+  bool check_yaw_ = false;
+  bool yaw_is_reflex_ = false;
+  bool yaw_is_zero_span_ = false;
+  double yaw_cos_start_ = 1.0;
+  double yaw_sin_start_ = 0.0;
+  double yaw_cos_stop_ = 1.0;
+  double yaw_sin_stop_ = 0.0;
+  bool check_pitch_min_ = false;
+  bool check_pitch_max_ = false;
+  double pitch_k_min_ = 0.0;
+  double pitch_k_max_ = 0.0;
   uint32_t point_step_;
   uint32_t point_count_;
   ExtParameterDetailed extrinsic_ = {

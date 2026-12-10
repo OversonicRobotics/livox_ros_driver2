@@ -193,11 +193,24 @@ int LdsLidar::DeInitLdsLidar(void) {
     return -1;
   }
 
-  std::lock_guard<std::mutex> lock(async_cmd_mutex_);
-  if (lidar_summary_info_.lidar_type & kLivoxLidarType) {
-    LivoxLidarSdkUninit();
-    printf("Livox Lidar SDK Deinit completely!\n");
+  {
+    std::lock_guard<std::mutex> lock(async_cmd_mutex_);
+    if (lidar_summary_info_.lidar_type & kLivoxLidarType) {
+      LivoxLidarSdkUninit();
+      printf("Livox Lidar SDK Deinit completely!\n");
+    }
   }
+
+  ResetLdsLidar();
+  cache_index_.Clear();
+  pub_handler().ClearAllLidarsExtrinsicParams();
+  LivoxLidarCallback::ResetRetries();
+  global_fov_en_ = false;
+  global_yaw_start_ = 0;
+  global_yaw_stop_ = 0;
+  global_pitch_start_ = 0;
+  global_pitch_stop_ = 0;
+  lidar_summary_info_.lidar_type = 0;
 
   is_initialized_ = false;
   return 0;

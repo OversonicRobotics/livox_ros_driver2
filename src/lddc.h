@@ -112,17 +112,23 @@ class Lddc final {
   void InitImuMsg(const ImuData& imu_data, ImuMsg& imu_msg, uint64_t& timestamp, uint8_t index);
 
 
-  PointCloud2 MergeMessages(const std::vector<PointCloud2>& buffer);
-  CustomMsg MergeMessages(const std::vector<CustomMsg>& buffer);
+  PointCloud2 MergeMessages(std::vector<PointCloud2>& buffer);
+  CustomMsg MergeMessages(std::vector<CustomMsg>& buffer);
 
   PublisherPtr CreatePublisher(uint8_t msg_type, std::string &topic_name, uint32_t queue_size);
-  PublisherPtr GetCurrentPublisher(uint8_t index);
-  PublisherPtr GetCurrentImuPublisher(uint8_t index);
+  Publisher<PointCloud2>::SharedPtr GetCurrentPcd2Publisher(uint8_t index);
+  Publisher<CustomMsg>::SharedPtr GetCurrentCustomPublisher(uint8_t index);
+  Publisher<ImuMsg>::SharedPtr GetCurrentImuPublisher(uint8_t index);
 
-  std::shared_ptr<rclcpp::Publisher<PointCloud2>> merged_pcd_pub_;
-  std::shared_ptr<rclcpp::Publisher<CustomMsg>> merged_custom_pub_;
+  Publisher<PointCloud2>::SharedPtr merged_pcd_pub_;
+  Publisher<CustomMsg>::SharedPtr merged_custom_pub_;
 
  private:
+  struct ImuRotMatrix {
+    bool initialized = false;
+    double r[3][3] = {};
+  };
+
   uint8_t transfer_format_;
   uint8_t use_multi_topic_;
   uint8_t data_src_;
@@ -131,10 +137,21 @@ class Lddc final {
   uint32_t publish_period_ns_;
   bool merge_pointcloud_;
 
-  PublisherPtr private_pub_[kMaxSourceLidar];
-  PublisherPtr global_pub_;
-  PublisherPtr private_imu_pub_[kMaxSourceLidar];
-  PublisherPtr global_imu_pub_;
+  Publisher<PointCloud2>::SharedPtr private_pcd2_pub_[kMaxSourceLidar];
+  Publisher<PointCloud2>::SharedPtr global_pcd2_pub_;
+  Publisher<CustomMsg>::SharedPtr private_custom_pub_[kMaxSourceLidar];
+  Publisher<CustomMsg>::SharedPtr global_custom_pub_;
+  Publisher<ImuMsg>::SharedPtr private_imu_pub_[kMaxSourceLidar];
+  Publisher<ImuMsg>::SharedPtr global_imu_pub_;
+
+  size_t merged_pcd_sub_count_ = 0;
+  size_t merged_custom_sub_count_ = 0;
+  size_t private_pub_sub_count_[kMaxSourceLidar] = {};
+  size_t global_pub_sub_count_ = 0;
+  size_t private_imu_sub_count_[kMaxSourceLidar] = {};
+  size_t global_imu_sub_count_ = 0;
+
+  ImuRotMatrix imu_rot_cache_[kMaxSourceLidar];
 
   livox_ros::DriverNode *cur_node_;
 };

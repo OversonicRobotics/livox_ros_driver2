@@ -46,6 +46,9 @@ class LdsLidar final : public Lds {
   static LdsLidar *GetInstance(double publish_freq) {
     printf("LdsLidar *GetInstance\n");
     static LdsLidar lds_lidar(publish_freq);
+    if (!lds_lidar.is_initialized_) {
+      lds_lidar.publish_freq_ = publish_freq;
+    }
     return &lds_lidar;
   }
 
