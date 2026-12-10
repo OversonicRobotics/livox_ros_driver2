@@ -276,8 +276,8 @@ void PubHandler::CheckTimer(uint32_t id) {
 }
 
 void PubHandler::RawDataProcess() {
-  RawPacket raw_data;
   while (!is_quit_.load()) {
+    RawPacket raw_data;
     {
       std::unique_lock<std::mutex> lock(packet_mutex_);
       if (raw_packet_queue_.empty()) {
@@ -286,22 +286,24 @@ void PubHandler::RawDataProcess() {
           continue;
         }
       }
-      raw_data = raw_packet_queue_.front();
+      raw_data = std::move(raw_packet_queue_.front());
       raw_packet_queue_.pop_front();
     }
     uint32_t id = 0;
     GetLidarId(raw_data.lidar_type, raw_data.handle, id);
-    if (lidar_process_handlers_.find(id) == lidar_process_handlers_.end()) {
-      lidar_process_handlers_[id].reset(new LidarPubHandler());
-    }
-    auto &process_handler = lidar_process_handlers_[id];
-    {
-      std::unique_lock<std::mutex> lock(packet_mutex_);
-      if (lidar_extrinsics_.find(id) != lidar_extrinsics_.end()) {
-          process_handler->SetLidarsExtParam(lidar_extrinsics_[id]);
+    auto it = lidar_process_handlers_.find(id);
+    if (it == lidar_process_handlers_.end()) {
+      auto handler = std::make_unique<LidarPubHandler>();
+      {
+        std::unique_lock<std::mutex> lock(packet_mutex_);
+        auto ext_it = lidar_extrinsics_.find(id);
+        if (ext_it != lidar_extrinsics_.end()) {
+          handler->SetLidarsExtParam(ext_it->second);
+        }
       }
+      it = lidar_process_handlers_.emplace(id, std::move(handler)).first;
     }
-    process_handler->PointCloudProcess(raw_data);
+    it->second->PointCloudProcess(raw_data);
     CheckTimer(id);
   }
 }
