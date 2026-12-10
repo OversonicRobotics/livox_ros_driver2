@@ -159,32 +159,56 @@ void Lddc::DistributePointCloudData(void) {
     }
   }
 
-  std::vector<PointCloud2> pcd2_buffer;
-  std::vector<CustomMsg> custom_buffer;
+  bool has_more = false;
+  do {
+    has_more = false;
 
-  for (uint32_t i = 0; i < lds_->lidar_count_; i++) {
-    uint32_t lidar_id = i;
-    LidarDevice *lidar = &lds_->lidars_[lidar_id];
-    LidarDataQueue *p_queue = &lidar->data;
-    if ((kConnectStateSampling != lidar->connect_state) || (p_queue == nullptr)) {
-      continue;
-    }
-    PollingLidarPointCloudData(lidar_id, lidar, pcd2_buffer, custom_buffer);
-  }
-
-  if (kOutputToRos == output_type_) {
-    if (merge_pointcloud_ && kPointCloud2Msg == transfer_format_ && !pcd2_buffer.empty()) {
-      PointCloud2 merged_cloud = MergeMessages(pcd2_buffer);
-      if (merged_pcd_pub_) {
-        merged_pcd_pub_->publish(merged_cloud);
-      }
-    } else if (merge_pointcloud_ && kLivoxCustomMsg == transfer_format_ && !custom_buffer.empty()) {
-      CustomMsg merged_msg = MergeMessages(custom_buffer);
-      if (merged_custom_pub_) {
-        merged_custom_pub_->publish(merged_msg);
+    if (merge_pointcloud_) {
+      for (uint32_t i = 0; i < lds_->lidar_count_; i++) {
+        LidarDevice *lidar = &lds_->lidars_[i];
+        LidarDataQueue *p_queue = &lidar->data;
+        if ((kConnectStateSampling != lidar->connect_state) ||
+            (p_queue->storage_packet.load(std::memory_order_acquire) == nullptr)) {
+          continue;
+        }
+        while (!lds_->IsRequestExit() && QueueUsedSize(p_queue) > 2) {
+          QueuePopUpdate(p_queue);
+        }
       }
     }
-  }
+
+    std::vector<PointCloud2> pcd2_buffer;
+    std::vector<CustomMsg> custom_buffer;
+
+    for (uint32_t i = 0; i < lds_->lidar_count_; i++) {
+      uint32_t lidar_id = i;
+      LidarDevice *lidar = &lds_->lidars_[lidar_id];
+      LidarDataQueue *p_queue = &lidar->data;
+      if ((kConnectStateSampling != lidar->connect_state) || (p_queue == nullptr)) {
+        continue;
+      }
+      PollingLidarPointCloudData(lidar_id, lidar, pcd2_buffer, custom_buffer);
+      if (merge_pointcloud_ &&
+          p_queue->storage_packet.load(std::memory_order_acquire) != nullptr &&
+          !QueueIsEmpty(p_queue)) {
+        has_more = true;
+      }
+    }
+
+    if (kOutputToRos == output_type_) {
+      if (merge_pointcloud_ && kPointCloud2Msg == transfer_format_ && !pcd2_buffer.empty()) {
+        PointCloud2 merged_cloud = MergeMessages(pcd2_buffer);
+        if (merged_pcd_pub_) {
+          merged_pcd_pub_->publish(merged_cloud);
+        }
+      } else if (merge_pointcloud_ && kLivoxCustomMsg == transfer_format_ && !custom_buffer.empty()) {
+        CustomMsg merged_msg = MergeMessages(custom_buffer);
+        if (merged_custom_pub_) {
+          merged_custom_pub_->publish(merged_msg);
+        }
+      }
+    }
+  } while (merge_pointcloud_ && has_more && rclcpp::ok() && !lds_->IsRequestExit());
 }
 
 void Lddc::DistributeImuData(void) {
@@ -218,6 +242,19 @@ void Lddc::PollingLidarPointCloudData(uint8_t index, LidarDevice *lidar,
                                       std::vector<PointCloud2>& pcd2_buffer, std::vector<CustomMsg>& custom_buffer) {
   LidarDataQueue *p_queue = &lidar->data;
   if (p_queue == nullptr || p_queue->storage_packet.load(std::memory_order_acquire) == nullptr) {
+    return;
+  }
+
+  if (merge_pointcloud_) {
+    if (!lds_->IsRequestExit() && !QueueIsEmpty(p_queue)) {
+      if (kPointCloud2Msg == transfer_format_) {
+        PublishPointcloud2(p_queue, index, pcd2_buffer);
+      } else if (kLivoxCustomMsg == transfer_format_) {
+        PublishCustomPointcloud(p_queue, index, custom_buffer);
+      } else if (kPclPxyziMsg == transfer_format_) {
+        PublishPclMsg(p_queue, index);
+      }
+    }
     return;
   }
 
@@ -262,7 +299,7 @@ void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index, std::vector<
     }
   }
 
-  while(!QueueIsEmpty(queue)) {
+  while (!lds_->IsRequestExit() && !QueueIsEmpty(queue)) {
     StoragePacket pkg;
     QueuePop(queue, &pkg);
     if (pkg.points.empty()) {
@@ -274,8 +311,12 @@ void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index, std::vector<
     uint64_t timestamp = 0;
     InitPointcloud2Msg(pkg, cloud, timestamp, index);
 
-    if (merge_pointcloud_) pcd2_buffer.push_back(cloud);
-    else PublishPointcloud2Data(index, timestamp, cloud);
+    if (merge_pointcloud_) {
+      pcd2_buffer.push_back(std::move(cloud));
+      break;
+    } else {
+      PublishPointcloud2Data(index, timestamp, cloud);
+    }
   }
 }
 
@@ -290,7 +331,7 @@ void Lddc::PublishCustomPointcloud(LidarDataQueue *queue, uint8_t index, std::ve
     }
   }
 
-  while(!QueueIsEmpty(queue)) {
+  while (!lds_->IsRequestExit() && !QueueIsEmpty(queue)) {
     StoragePacket pkg;
     QueuePop(queue, &pkg);
     if (pkg.points.empty()) {
@@ -302,8 +343,12 @@ void Lddc::PublishCustomPointcloud(LidarDataQueue *queue, uint8_t index, std::ve
     InitCustomMsg(livox_msg, pkg, index);
     FillPointsToCustomMsg(livox_msg, pkg);
 
-    if (merge_pointcloud_) custom_buffer.push_back(livox_msg);
-    else PublishCustomPointData(livox_msg, index);
+    if (merge_pointcloud_) {
+      custom_buffer.push_back(std::move(livox_msg));
+      break;
+    } else {
+      PublishCustomPointData(livox_msg, index);
+    }
   }
 }
 
