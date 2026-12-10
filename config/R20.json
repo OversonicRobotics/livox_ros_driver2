@@ -82,7 +82,7 @@
       "fov_cfg0": {
         "yaw_start": 0.0,
         "yaw_stop": 360.0,
-        "pitch_start": -10.0,
+        "pitch_start": 10.0,
         "pitch_stop": 60.0
       },
       "fov_en": 1
