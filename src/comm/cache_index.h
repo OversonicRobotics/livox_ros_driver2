@@ -27,8 +27,7 @@
 
 #include <mutex>
 #include <array>
-#include <map>
-#include <string>
+#include <cstdint>
 
 #include "comm/comm.h"
 
@@ -39,14 +38,17 @@ class CacheIndex {
   CacheIndex();
   int8_t GetFreeIndex(const uint8_t livox_lidar_type, const uint32_t handle, uint8_t& index);
   int8_t GetIndex(const uint8_t livox_lidar_type, const uint32_t handle, uint8_t& index);
-  int8_t GenerateIndexKey(const uint8_t livox_lidar_type, const uint32_t handle, std::string& key);
+  int8_t GenerateIndexKey(const uint8_t livox_lidar_type, const uint32_t handle, uint64_t& key);
   int8_t LvxGetIndex(const uint8_t livox_lidar_type, const uint32_t handle, uint8_t& index);
   void ResetIndex(LidarDevice *lidar);
 
  private:
+  struct IndexSlot {
+    bool used = false;
+    uint64_t key = 0;
+  };
   std::mutex index_mutex_;
-  std::map<std::string, uint8_t> map_index_; /* key:handle/slot, val:index */
-  std::array<bool, kMaxSourceLidar> index_cache_;
+  std::array<IndexSlot, kMaxSourceLidar> slots_;
 };
 
 } // namespace livox_ros
