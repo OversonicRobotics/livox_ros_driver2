@@ -178,6 +178,7 @@ void DriverNode::ProduceDiagnostics(diagnostic_updater::DiagnosticStatusWrapper 
     stat.add(pfx + "ip", IpNumToString(lidar.handle));
     stat.add(pfx + "connected", connected ? "true" : "false");
     stat.add(pfx + "ptp_sync", ptp_synced ? "true" : "false");
+    stat.add(pfx + "point_decimation", lidar.livox_config.point_step);
     stat.add(pfx + "hz", fmt("%.2f", lidar_hz));
     stat.add(pfx + "points", fmt("%.0f", lidar_points));
     stat.add(pfx + "imu_hz", fmt("%.1f", lidar_imu_hz));
