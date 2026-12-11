@@ -302,7 +302,7 @@ void DriverNode::ProduceDiagnostics(diagnostic_updater::DiagnosticStatusWrapper 
   } else if (!warns.empty()) {
     stat.summary(DS::WARN, join_msgs(warns));
   } else {
-    stat.summary(DS::OK, "Livox driver nominal");
+    stat.summary(DS::OK, "Running optimally");
   }
 }
 

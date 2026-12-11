@@ -56,6 +56,7 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
   double publish_freq = 10.0; /* Hz */
   int output_type = kOutputToRos;
   bool merge_pointcloud = false;
+  double diagnostic_frequency = 1.0;
 
   this->declare_parameter("xfer_format", xfer_format);
   this->declare_parameter("multi_topic", 0);
@@ -64,6 +65,7 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
   this->declare_parameter("output_data_type", output_type);
   this->declare_parameter("user_config_path", "path_default");
   this->declare_parameter("merge_pointcloud", false);
+  this->declare_parameter("diagnostic_frequency", diagnostic_frequency);
 
   this->get_parameter("xfer_format", xfer_format);
   this->get_parameter("multi_topic", multi_topic);
@@ -71,6 +73,7 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
   this->get_parameter("publish_freq", publish_freq);
   this->get_parameter("output_data_type", output_type);
   this->get_parameter("merge_pointcloud", merge_pointcloud);
+  this->get_parameter("diagnostic_frequency", diagnostic_frequency);
 
   publish_freq = std::clamp(publish_freq, 0.5, 100.0);
 
@@ -121,14 +124,15 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
     DRIVER_ERROR(*this, "Invalid data src (%d), please check the launch file", data_src);
     throw std::runtime_error("Invalid data src");
   }
-
+src/driver_node.cpp
   pointclouddata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::PointCloudDataPollThread, this);
   imudata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::ImuDataPollThread, this);
 
   diag_prev_.start_time = std::chrono::steady_clock::now();
-  diag_updater_ = std::make_unique<diagnostic_updater::Updater>(this, 1.0);
-  diag_updater_->setHardwareID("livox_ros_driver2");
-  diag_updater_->add("livox_driver_status", this, &DriverNode::ProduceDiagnostics);
+  diag_updater_ = std::make_unique<diagnostic_updater::Updater>(this);
+  diag_updater_->setPeriod(diagnostic_frequency > 0.0 ? (1.0 / diagnostic_frequency) : 1.0);
+  diag_updater_->setHardwareID("localization_3d");
+  diag_updater_->add("Livox Status", this, &DriverNode::ProduceDiagnostics);
 }
 
 }  // namespace livox_ros
