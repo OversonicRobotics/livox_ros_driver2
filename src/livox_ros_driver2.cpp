@@ -124,7 +124,7 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
     DRIVER_ERROR(*this, "Invalid data src (%d), please check the launch file", data_src);
     throw std::runtime_error("Invalid data src");
   }
-src/driver_node.cpp
+
   pointclouddata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::PointCloudDataPollThread, this);
   imudata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::ImuDataPollThread, this);
 
