@@ -227,9 +227,12 @@ void DriverNode::ProduceDiagnostics(diagnostic_updater::DiagnosticStatusWrapper 
   stat.add("pcd_points_per_msg", fmt("%.0f", pcd_points_per_msg));
 
   if (lddc_ptr_->IsMergePointcloud()) {
+    const double merge_sort_fallback_pct = (pub_frames_delta > 0)
+        ? (100.0 * static_cast<double>(merge_sort_fallback_delta) / static_cast<double>(pub_frames_delta))
+        : 0.0;
     stat.add("merge_time_skew_ms", fmt("%.2f", merge_time_skew_ms));
     stat.add("merge_partial_delta", merge_partial_delta);
-    stat.add("merge_sort_fallback_delta", merge_sort_fallback_delta);
+    stat.add("merge_sort_fallback_%", fmt("%.1f", merge_sort_fallback_pct));
   }
 
   stat.add("raw_packet_queue_peak", raw_queue_peak);
