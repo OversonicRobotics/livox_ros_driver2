@@ -61,6 +61,16 @@ using PointCloud = pcl::PointCloud<pcl::PointXYZI>;
 
 class DriverNode;
 
+struct LddcDiagSnapshot {
+  uint64_t pcd_pub_count = 0;
+  uint64_t pcd_pub_points = 0;
+  uint64_t pcd_max_gap_us = 0;
+  uint64_t merge_skew_max_us = 0;
+  uint64_t merge_partial_count = 0;
+  uint64_t merge_sort_fallback_count = 0;
+  size_t pcd_subscribers = 0;
+};
+
 class Lddc final {
  public:
   Lddc(int format, int multi_topic, int data_src, int output_type, double frq,
@@ -75,9 +85,15 @@ class Lddc final {
 
   uint8_t GetTransferFormat(void) { return transfer_format_; }
   uint8_t IsMultiTopic(void) { return use_multi_topic_; }
+  bool IsMergePointcloud(void) const { return merge_pointcloud_; }
+  double GetPublishFreq(void) const { return publish_frq_; }
+  void GetDiagSnapshot(LddcDiagSnapshot& out);
   void SetRosNode(livox_ros::DriverNode *node) { cur_node_ = node; }
 
-  void SetPublishFrq(uint32_t frq) { publish_frq_ = frq; }
+  void SetPublishFrq(uint32_t frq) {
+    publish_frq_ = frq;
+    publish_period_ns_ = kNsPerSecond / publish_frq_;
+  }
 
  public:
   Lds *lds_;
@@ -108,21 +124,27 @@ class Lddc final {
 
   void InitImuMsg(const ImuData& imu_data, ImuMsg& imu_msg, uint64_t& timestamp, uint8_t index);
 
-  void FillPointsToPclMsg(PointCloud& pcl_msg, LivoxPointXyzrtlt* src_point, uint32_t num);
-  void FillPointsToCustomMsg(CustomMsg& livox_msg, LivoxPointXyzrtlt* src_point, uint32_t num,
-      uint32_t offset_time, uint32_t point_interval, uint32_t echo_num);
 
-  PointCloud2 MergeMessages(const std::vector<PointCloud2>& buffer);
-  CustomMsg MergeMessages(const std::vector<CustomMsg>& buffer);
+  PointCloud2 MergeMessages(std::vector<PointCloud2>& buffer);
+  CustomMsg MergeMessages(std::vector<CustomMsg>& buffer);
+
+  void RecordPcdPublish(uint32_t points_num);
+  static void UpdateAtomicMax(std::atomic<uint64_t>& target, uint64_t val);
 
   PublisherPtr CreatePublisher(uint8_t msg_type, std::string &topic_name, uint32_t queue_size);
-  PublisherPtr GetCurrentPublisher(uint8_t index);
-  PublisherPtr GetCurrentImuPublisher(uint8_t index);
+  Publisher<PointCloud2>::SharedPtr GetCurrentPcd2Publisher(uint8_t index);
+  Publisher<CustomMsg>::SharedPtr GetCurrentCustomPublisher(uint8_t index);
+  Publisher<ImuMsg>::SharedPtr GetCurrentImuPublisher(uint8_t index);
 
-  std::shared_ptr<rclcpp::Publisher<PointCloud2>> merged_pcd_pub_;
-  std::shared_ptr<rclcpp::Publisher<CustomMsg>> merged_custom_pub_;
+  Publisher<PointCloud2>::SharedPtr merged_pcd_pub_;
+  Publisher<CustomMsg>::SharedPtr merged_custom_pub_;
 
  private:
+  struct ImuRotMatrix {
+    bool initialized = false;
+    double r[3][3] = {};
+  };
+
   uint8_t transfer_format_;
   uint8_t use_multi_topic_;
   uint8_t data_src_;
@@ -131,10 +153,30 @@ class Lddc final {
   uint32_t publish_period_ns_;
   bool merge_pointcloud_;
 
-  PublisherPtr private_pub_[kMaxSourceLidar];
-  PublisherPtr global_pub_;
-  PublisherPtr private_imu_pub_[kMaxSourceLidar];
-  PublisherPtr global_imu_pub_;
+  Publisher<PointCloud2>::SharedPtr private_pcd2_pub_[kMaxSourceLidar];
+  Publisher<PointCloud2>::SharedPtr global_pcd2_pub_;
+  Publisher<CustomMsg>::SharedPtr private_custom_pub_[kMaxSourceLidar];
+  Publisher<CustomMsg>::SharedPtr global_custom_pub_;
+  Publisher<ImuMsg>::SharedPtr private_imu_pub_[kMaxSourceLidar];
+  Publisher<ImuMsg>::SharedPtr global_imu_pub_;
+
+  size_t merged_pcd_sub_count_ = 0;
+  size_t merged_custom_sub_count_ = 0;
+  size_t private_pub_sub_count_[kMaxSourceLidar] = {};
+  size_t global_pub_sub_count_ = 0;
+  size_t private_imu_sub_count_[kMaxSourceLidar] = {};
+  size_t global_imu_sub_count_ = 0;
+
+  ImuRotMatrix imu_rot_cache_[kMaxSourceLidar];
+
+  std::atomic<uint64_t> pcd_pub_count_{0};
+  std::atomic<uint64_t> pcd_pub_points_{0};
+  std::atomic<int64_t> last_pcd_pub_ns_{0};
+  std::atomic<uint64_t> pcd_max_gap_us_{0};
+  std::atomic<uint64_t> merge_skew_max_us_{0};
+  std::atomic<uint64_t> merge_partial_count_{0};
+  std::atomic<uint64_t> merge_sort_fallback_count_{0};
+  std::atomic<size_t> last_pcd_sub_count_{0};
 
   livox_ros::DriverNode *cur_node_;
 };

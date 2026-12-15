@@ -50,11 +50,17 @@ uint32_t CalculatePacketQueueSize(const double publish_freq) {
 std::string IpNumToString(uint32_t ip_num) {
   struct in_addr ip;
   ip.s_addr = ip_num;
-  return std::string(inet_ntoa(ip));
+  char str[INET_ADDRSTRLEN] = {0};
+  inet_ntop(AF_INET, &ip, str, INET_ADDRSTRLEN);
+  return std::string(str);
 }
 
 uint32_t IpStringToNum(std::string ip_string) {
-  return static_cast<uint32_t>(inet_addr(ip_string.c_str()));
+  struct in_addr ip;
+  if (inet_pton(AF_INET, ip_string.c_str(), &ip) != 1) {
+    return INADDR_NONE;
+  }
+  return static_cast<uint32_t>(ip.s_addr);
 }
 
 std::string ReplacePeriodByUnderline(std::string str) {

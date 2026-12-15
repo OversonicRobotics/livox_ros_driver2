@@ -14,6 +14,10 @@ merge_pointcloud = True
 cur_path = os.path.split(os.path.realpath(__file__))[0] + '/'
 cur_config_path = cur_path + '../config'
 user_config_path = os.path.join(cur_config_path, 'MID360_config.json')
+fov_yaw_start   = -10000.0
+fov_yaw_stop    = -10000.0
+fov_pitch_start = -10000.0
+fov_pitch_stop  = -10000.0
 ################### user configure parameters for ros2 end #####################
 
 livox_ros2_params = [
@@ -23,7 +27,11 @@ livox_ros2_params = [
     {"publish_freq": publish_freq},
     {"output_data_type": output_type},
     {"user_config_path": user_config_path},
-    {"merge_pointcloud": merge_pointcloud}
+    {"merge_pointcloud": merge_pointcloud},
+    {"fov_yaw_start": fov_yaw_start},
+    {"fov_yaw_stop": fov_yaw_stop},
+    {"fov_pitch_start": fov_pitch_start},
+    {"fov_pitch_stop": fov_pitch_stop},
 ]
 
 def generate_launch_description():

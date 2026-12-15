@@ -28,42 +28,42 @@
 namespace livox_ros {
 
 CacheIndex::CacheIndex() {
-  std::array<bool, kMaxLidarCount> index_cache = {0};
-  index_cache_.swap(index_cache);
+  slots_.fill(IndexSlot{});
 }
 
 int8_t CacheIndex::GetFreeIndex(const uint8_t livox_lidar_type, const uint32_t handle, uint8_t& index) {
-  std::string key;
+  uint64_t key = 0;
   int8_t ret = GenerateIndexKey(livox_lidar_type, handle, key);
   if (ret != 0) {
     return -1;
   }
-  {
-    std::lock_guard<std::mutex> lock(index_mutex_);
-    if (map_index_.find(key) != map_index_.end()) {
-      index = map_index_[key];
-      return 0;
-    }
-  }
 
-  {
-    printf("GetFreeIndex key:%s.\n", key.c_str());
-    std::lock_guard<std::mutex> lock(index_mutex_);
-    for (size_t i = 0; i < kMaxSourceLidar; ++i) {
-      if (!index_cache_[i]) {
-        index_cache_[i] = 1;
-        map_index_[key] = static_cast<uint8_t>(i);
+  std::lock_guard<std::mutex> lock(index_mutex_);
+  int free_slot = -1;
+  for (size_t i = 0; i < kMaxSourceLidar; ++i) {
+    if (slots_[i].used) {
+      if (slots_[i].key == key) {
         index = static_cast<uint8_t>(i);
         return 0;
       }
+    } else if (free_slot < 0) {
+      free_slot = static_cast<int>(i);
     }
+  }
+
+  if (free_slot >= 0) {
+    printf("GetFreeIndex key:livox_lidar_%u.\n", handle);
+    slots_[free_slot].used = true;
+    slots_[free_slot].key = key;
+    index = static_cast<uint8_t>(free_slot);
+    return 0;
   }
   return -1;
 }
 
-int8_t CacheIndex::GenerateIndexKey(const uint8_t livox_lidar_type, const uint32_t handle, std::string& key) {
+int8_t CacheIndex::GenerateIndexKey(const uint8_t livox_lidar_type, const uint32_t handle, uint64_t& key) {
   if (livox_lidar_type == kLivoxLidarType) {
-    key = "livox_lidar_" + std::to_string(handle);
+    key = (static_cast<uint64_t>(livox_lidar_type) << 32) | static_cast<uint64_t>(handle);
   } else {
     printf("Can not generate index, the livox lidar type is unknown, the livox lidar type:%u\n", livox_lidar_type);
     return -1;
@@ -72,50 +72,48 @@ int8_t CacheIndex::GenerateIndexKey(const uint8_t livox_lidar_type, const uint32
 }
 
 int8_t CacheIndex::GetIndex(const uint8_t livox_lidar_type, const uint32_t handle, uint8_t& index) {
-  std::string key;
+  uint64_t key = 0;
   int8_t ret = GenerateIndexKey(livox_lidar_type, handle, key);
   if (ret != 0) {
     return -1;
   }
 
-  if (map_index_.find(key) != map_index_.end()) {
-    std::lock_guard<std::mutex> lock(index_mutex_);
-    index = map_index_[key];
-    return 0;
+  std::lock_guard<std::mutex> lock(index_mutex_);
+  for (size_t i = 0; i < kMaxSourceLidar; ++i) {
+    if (slots_[i].used && slots_[i].key == key) {
+      index = static_cast<uint8_t>(i);
+      return 0;
+    }
   }
   printf("Can not get index, the livox lidar type:%u, handle:%u\n", livox_lidar_type, handle);
   return -1;
 }
 
 int8_t CacheIndex::LvxGetIndex(const uint8_t livox_lidar_type, const uint32_t handle, uint8_t& index) {
-  std::string key;
-  int8_t ret = GenerateIndexKey(livox_lidar_type, handle, key);
-  if (ret != 0) {
-    return -1;
-  }
-
-  if (map_index_.find(key) != map_index_.end()) {
-    index = map_index_[key];
-    return 0;
-  }
-
   return GetFreeIndex(livox_lidar_type, handle, index);
 }
 
 void CacheIndex::ResetIndex(LidarDevice *lidar) {
-  std::string key;
+  uint64_t key = 0;
   int8_t ret = GenerateIndexKey(lidar->lidar_type, lidar->handle, key);
   if (ret != 0) {
     printf("Reset index failed, can not generate index key, lidar type:%u, handle:%u.\n", lidar->lidar_type, lidar->handle);
     return;
   }
 
-  if (map_index_.find(key) != map_index_.end()) {
-    uint8_t index = map_index_[key];
-    std::lock_guard<std::mutex> lock(index_mutex_);
-    map_index_.erase(key);
-    index_cache_[index] = 0;
+  std::lock_guard<std::mutex> lock(index_mutex_);
+  for (size_t i = 0; i < kMaxSourceLidar; ++i) {
+    if (slots_[i].used && slots_[i].key == key) {
+      slots_[i].used = false;
+      slots_[i].key = 0;
+      return;
+    }
   }
+}
+
+void CacheIndex::Clear() {
+  std::lock_guard<std::mutex> lock(index_mutex_);
+  slots_.fill(IndexSlot{});
 }
 
 } // namespace

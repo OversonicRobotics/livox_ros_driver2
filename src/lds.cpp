@@ -56,9 +56,14 @@ Lds::~Lds() {
 void Lds::ResetLidar(LidarDevice *lidar, uint8_t data_src) {
   DeInitQueue(&lidar->data);
   lidar->imu_data.Clear();
+  lidar->diag.Reset();
 
+  lidar->lidar_type = 0;
+  lidar->handle = 0;
   lidar->data_src = data_src;
   lidar->connect_state = kConnectStateOff;
+  lidar->firmware_ver = 0;
+  lidar->livox_config = {};
 }
 
 void Lds::SetLidarDataSrc(LidarDevice *lidar, uint8_t data_src) {
@@ -109,18 +114,18 @@ void Lds::StorageImuData(ImuData* imu_data) {
   uint8_t index = 0;
   int ret = cache_index_.GetIndex(imu_data->lidar_type, device_num, index);
   if (ret != 0) {
-    printf("Storage point data failed, can not get index, lidar type:%u, device_num:%u.\n", imu_data->lidar_type, device_num);
+    printf("Storage imu data failed, can not get index, lidar type:%u, device_num:%u.\n", imu_data->lidar_type, device_num);
     return;
   }
 
   LidarDevice *p_lidar = &lidars_[index];
   LidarImuDataQueue* imu_queue = &p_lidar->imu_data;
-  imu_queue->Push(imu_data);
-  if (!imu_queue->Empty()) {
-    if (imu_semaphore_.GetCount() <= 0) {
-      imu_semaphore_.Signal();
-    }
+  p_lidar->diag.imu_samples.fetch_add(1, std::memory_order_relaxed);
+  uint32_t dropped = imu_queue->Push(imu_data);
+  if (dropped > 0) {
+    p_lidar->diag.imu_queue_drops.fetch_add(dropped, std::memory_order_relaxed);
   }
+  imu_semaphore_.SignalOnce();
 }
 
 void Lds::StorageLvxPointData(PointFrame* frame) {
@@ -129,7 +134,7 @@ void Lds::StorageLvxPointData(PointFrame* frame) {
   }
 
   uint8_t lidar_number = frame->lidar_num;
-  for (uint i = 0; i < lidar_number; ++i) {
+  for (size_t i = 0; i < lidar_number; ++i) {
     PointPacket& lidar_point = frame->lidar_point[i];
 
     uint64_t base_time = frame->base_time[i];
@@ -144,6 +149,9 @@ void Lds::StorageLvxPointData(PointFrame* frame) {
 
     PushLidarData(&lidar_point, index, base_time);
   }
+  if (lidar_number > 0) {
+    pcd_semaphore_.SignalOnce();
+  }
 }
 
 void Lds::StoragePointData(PointFrame* frame) {
@@ -152,7 +160,7 @@ void Lds::StoragePointData(PointFrame* frame) {
   }
 
   uint8_t lidar_number = frame->lidar_num;
-  for (uint i = 0; i < lidar_number; ++i) {
+  for (size_t i = 0; i < lidar_number; ++i) {
     PointPacket& lidar_point = frame->lidar_point[i];
     //printf("StoragePointData, lidar_type:%u, point_num:%lu.\n", lidar_point.lidar_type, lidar_point.points_num);
 
@@ -166,6 +174,9 @@ void Lds::StoragePointData(PointFrame* frame) {
     }
     PushLidarData(&lidar_point, index, base_time);
   }
+  if (lidar_number > 0) {
+    pcd_semaphore_.SignalOnce();
+  }
 }
 
 void Lds::PushLidarData(PointPacket* lidar_data, const uint8_t index, const uint64_t base_time) {
@@ -176,23 +187,19 @@ void Lds::PushLidarData(PointPacket* lidar_data, const uint8_t index, const uint
   LidarDevice *p_lidar = &lidars_[index];
   LidarDataQueue *queue = &p_lidar->data;
 
-  if (nullptr == queue->storage_packet) {
+  if (nullptr == queue->storage_packet.load(std::memory_order_acquire)) {
     uint32_t queue_size = CalculatePacketQueueSize(publish_freq_);
     InitQueue(queue, queue_size);
     printf("Lidar[%u] storage queue size: %u\n", index, queue_size);
   }
 
+  p_lidar->diag.pcd_frames.fetch_add(1, std::memory_order_relaxed);
+  p_lidar->diag.pcd_points.fetch_add(lidar_data->points_num, std::memory_order_relaxed);
+
   if (!QueueIsFull(queue)) {
     QueuePushAny(queue, (uint8_t *)lidar_data, base_time);
-    if (!QueueIsEmpty(queue)) {
-      if (pcd_semaphore_.GetCount() <= 0) {
-        pcd_semaphore_.Signal();
-      }
-    }
   } else {
-    if (pcd_semaphore_.GetCount() <= 0) {
-        pcd_semaphore_.Signal();
-    }
+    p_lidar->diag.pcd_queue_drops.fetch_add(1, std::memory_order_relaxed);
   }
 }
 

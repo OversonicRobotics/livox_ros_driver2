@@ -27,6 +27,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <atomic>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -37,6 +38,8 @@
 #include <map>
 
 #include "lidar_imu_data_queue.h"
+#include "livox_lidar_def.h"
+#include "livox_lidar_api.h"
 
 namespace livox_ros {
 
@@ -80,7 +83,7 @@ constexpr uint32_t kMaxBufferSize = 0x8000;  // 32k bytes
 /** Device Line Number **/
 const uint8_t kLineNumberDefault = 1;
 const uint8_t kLineNumberMid360 = 4;
-const uint8_t kLineNumberHAP = 6;    
+const uint8_t kLineNumberHAP = 6;
 
 // SDK related
 typedef enum {
@@ -121,6 +124,8 @@ typedef enum {
   kConfigScanPattern = 1 << 1,
   kConfigBlindSpot = 1 << 2,
   kConfigDualEmit = 1 << 3,
+  kConfigFovCfg0 = 1 << 4,
+  kConfigFovCfg1 = 1 << 5,
   kConfigUnknown
 } LivoxLidarConfigCodeBit;
 
@@ -151,9 +156,6 @@ typedef struct {
   float x;            /**< X axis, Unit:m */
   float y;            /**< Y axis, Unit:m */
   float z;            /**< Z axis, Unit:m */
-  float reflectivity; /**< Reflectivity   */
-  uint8_t tag;        /**< Livox point tag   */
-  uint8_t line;       /**< Laser line id     */
   double timestamp;   /**< Timestamp of point*/
 } LivoxPointXyzrtlt;
 
@@ -167,11 +169,13 @@ typedef struct {
   uint64_t offset_time;
 } PointXyzlt;
 
+#pragma pack()
+
 typedef struct {
-  uint32_t handle;
-  uint8_t lidar_type; ////refer to LivoxLidarType
-  uint32_t points_num;
-  PointXyzlt* points;
+  uint32_t handle = 0;
+  uint8_t lidar_type = 0; ////refer to LivoxLidarType
+  uint32_t points_num = 0;
+  PointXyzlt* points = nullptr;
 } PointPacket;
 
 typedef struct {
@@ -180,34 +184,33 @@ typedef struct {
   PointPacket lidar_point[kMaxSourceLidar] {};
 } PointFrame;
 
-#pragma pack()
-
 typedef struct {
   LidarProtoType lidar_type;
-  uint32_t handle;
-  uint64_t base_time;
-  uint32_t points_num;
+  uint32_t handle = 0;
+  uint64_t base_time = 0;
+  uint32_t points_num = 0;
   std::vector<PointXyzlt> points;
 } StoragePacket;
 
 typedef struct {
   LidarProtoType lidar_type;
-  uint32_t handle;
-  bool extrinsic_enable;
-  uint32_t point_num;
-  uint8_t data_type;
-  uint8_t line_num;
-  uint64_t time_stamp;
-  uint64_t point_interval;
+  uint32_t handle = 0;
+  bool extrinsic_enable = false;
+  bool is_time_sync = false;
+  uint32_t point_num = 0;
+  uint8_t data_type = 0;
+  uint8_t line_num = 0;
+  uint64_t time_stamp = 0;
+  uint64_t point_interval = 0;
   std::vector<uint8_t> raw_data;
 } RawPacket;
 
 typedef struct {
-  StoragePacket *storage_packet;
-  volatile uint32_t rd_idx;
-  volatile uint32_t wr_idx;
-  uint32_t mask;
-  uint32_t size; /**< must be power of 2. */
+  std::atomic<StoragePacket*> storage_packet {nullptr};
+  std::atomic<uint32_t> rd_idx {0};
+  std::atomic<uint32_t> wr_idx {0};
+  uint32_t mask = 0;
+  uint32_t size = 0; /**< must be power of 2. */
 } LidarDataQueue;
 
 /*****************************/
@@ -233,6 +236,9 @@ typedef struct {
   LidarProtoType lidar_type;
   uint32_t handle;
   ExtParameter param;
+  FovCfg fov_cfg0;
+  uint8_t fov_en;
+  uint32_t point_step;
 } LidarExtParameter;
 
 /** Configuration in json config file for livox lidar */
@@ -265,10 +271,41 @@ typedef struct {
   int32_t blind_spot_set;
   int8_t dual_emit_en;
   ExtParameter extrinsic_param;
+  FovCfg fov_cfg0;
+  bool set_fov_cfg0;
+  uint8_t fov_en;
+  bool set_fov_en;
+  uint32_t point_step;
   std::string frame_id;
   volatile uint32_t set_bits;
   volatile uint32_t get_bits;
 } UserLivoxLidarConfig;
+
+struct LidarDiagStats {
+  std::atomic<uint64_t> pcd_frames {0};
+  std::atomic<uint64_t> pcd_points {0};
+  std::atomic<uint64_t> imu_samples {0};
+  std::atomic<uint64_t> pcd_queue_drops {0};
+  std::atomic<uint64_t> imu_queue_drops {0};
+  std::atomic<bool> has_hw_status {false};
+  std::atomic<int32_t> core_temp_c_x100 {0};
+  std::atomic<uint32_t> hms_active_count {0};
+  std::atomic<uint32_t> hms_max_level {0};
+  std::atomic<uint32_t> hms_last_code {0};
+
+  void Reset() {
+    pcd_frames.store(0, std::memory_order_relaxed);
+    pcd_points.store(0, std::memory_order_relaxed);
+    imu_samples.store(0, std::memory_order_relaxed);
+    pcd_queue_drops.store(0, std::memory_order_relaxed);
+    imu_queue_drops.store(0, std::memory_order_relaxed);
+    has_hw_status.store(false, std::memory_order_relaxed);
+    core_temp_c_x100.store(0, std::memory_order_relaxed);
+    hms_active_count.store(0, std::memory_order_relaxed);
+    hms_max_level.store(0, std::memory_order_relaxed);
+    hms_last_code.store(0, std::memory_order_relaxed);
+  }
+};
 
 /** Lidar data source info abstract */
 typedef struct {
@@ -279,11 +316,12 @@ typedef struct {
   //   uint8_t handle : 4;  // handle for LivoxLidarType::kIndustryLidarType
   // };
   uint8_t data_src;                  /**< From raw lidar or livox file. */
-  volatile LidarConnectState connect_state;
+  std::atomic<LidarConnectState> connect_state {kConnectStateOff};
   // DeviceInfo info;
 
   LidarDataQueue data;
   LidarImuDataQueue imu_data;
+  LidarDiagStats diag;
 
   uint32_t firmware_ver; /**< Firmware version of lidar  */
   UserLivoxLidarConfig livox_config;

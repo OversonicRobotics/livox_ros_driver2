@@ -114,14 +114,14 @@ typedef enum {
   kKeyLocalTimeNow            = 0x8009,
   kKeyLastSyncTime            = 0x800A,
   kKeyTimeOffset              = 0x800B,
-  kKeyTimeSyncType            = 0x800C,  
+  kKeyTimeSyncType            = 0x800C,
   kKeyStatusCode              = 0x800D,
   kKeyLidarDiagStatus         = 0x800E,
   kKeyLidarFlashStatus        = 0x800F,
   kKeyFwType                  = 0x8010,
   kKeyHmsCode                 = 0x8011,
   kKeyCurGlassHeatState       = 0x8012,
-  
+
   kKeyRoiMode                 = 0xFFFE,
   kKeyLidarDiagInfoQuery      = 0xFFFF
 } ParamKeyName;

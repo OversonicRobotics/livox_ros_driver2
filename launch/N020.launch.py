@@ -9,7 +9,7 @@ multi_topic   = 1    # 0-All LiDARs share the same topic, 1-One LiDAR one topic
 data_src      = 0    # 0-lidar, others-Invalid data src
 publish_freq  = 10.0 # freqency of publish, 5.0, 10.0, 20.0, 50.0, etc.
 output_type   = 0
-merge_pointcloud = False
+merge_pointcloud = True
 
 cur_path = os.path.split(os.path.realpath(__file__))[0] + '/'
 cur_config_path = cur_path + '../config'
@@ -37,7 +37,7 @@ def generate_launch_description():
             ('/livox/lidar', '/lidar_3d/pointcloud_custom_msg' if xfer_format else '/lidar_3d/pointcloud'),
             ('/livox/merged_cloud', '/lidar_3d/pointcloud_custom_msg' if xfer_format else '/lidar_3d/pointcloud'),
             ('/livox/imu', '/lidar_3d/imu'),
-            ('/livox/imu_10_1_8_30', '/lidar_3d/imu'),
+            ('/livox/imu_10_1_8_40', '/lidar_3d/imu'),
         ]
     )
 

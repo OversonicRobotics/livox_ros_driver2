@@ -74,6 +74,8 @@ bool LdsLidar::InitLdsLidar(const std::string& path_name) {
     return false;
   }
 
+  CleanRequestExit();
+
   if (g_lds_ldiar == nullptr) {
     g_lds_ldiar = this;
   }
@@ -149,32 +151,34 @@ bool LdsLidar::InitLivoxLidar() {
     LidarExtParameter lidar_param;
     lidar_param.handle = config.handle;
     lidar_param.lidar_type = kLivoxLidarType;
-    if (config.pcl_data_type == kLivoxLidarCartesianCoordinateLowData) {
-      // temporary resolution
-      lidar_param.param.roll  = config.extrinsic_param.roll;
-      lidar_param.param.pitch = config.extrinsic_param.pitch;
-      lidar_param.param.yaw   = config.extrinsic_param.yaw;
-      lidar_param.param.x     = config.extrinsic_param.x / 10;
-      lidar_param.param.y     = config.extrinsic_param.y / 10;
-      lidar_param.param.z     = config.extrinsic_param.z / 10;
-    } else {
-      lidar_param.param.roll  = config.extrinsic_param.roll;
-      lidar_param.param.pitch = config.extrinsic_param.pitch;
-      lidar_param.param.yaw   = config.extrinsic_param.yaw;
-      lidar_param.param.x     = config.extrinsic_param.x;
-      lidar_param.param.y     = config.extrinsic_param.y;
-      lidar_param.param.z     = config.extrinsic_param.z;
+    lidar_param.param.roll  = config.extrinsic_param.roll;
+    lidar_param.param.pitch = config.extrinsic_param.pitch;
+    lidar_param.param.yaw   = config.extrinsic_param.yaw;
+    lidar_param.param.x     = config.extrinsic_param.x;
+    lidar_param.param.y     = config.extrinsic_param.y;
+    lidar_param.param.z     = config.extrinsic_param.z;
+    lidar_param.fov_cfg0 = config.fov_cfg0;
+    lidar_param.fov_en = config.fov_en;
+
+    if (g_lds_ldiar->global_fov_en_) {
+      lidar_param.fov_cfg0.yaw_start = g_lds_ldiar->global_yaw_start_;
+      lidar_param.fov_cfg0.yaw_stop = g_lds_ldiar->global_yaw_stop_;
+      lidar_param.fov_cfg0.pitch_start = g_lds_ldiar->global_pitch_start_;
+      lidar_param.fov_cfg0.pitch_stop = g_lds_ldiar->global_pitch_stop_;
+      lidar_param.fov_en = 1;
     }
+    lidar_param.point_step = config.point_step;
     pub_handler().AddLidarsExtParam(lidar_param);
   }
 
   SetLivoxLidarInfoChangeCallback(LivoxLidarCallback::LidarInfoChangeCallback, g_lds_ldiar);
+  SetLivoxLidarInfoCallback(LivoxLidarCallback::LidarInfoCallback, g_lds_ldiar);
   return true;
 }
 
 void LdsLidar::SetLidarPubHandle() {
-  pub_handler().SetPointCloudsCallback(LidarCommonCallback::OnLidarPointClounCb, g_lds_ldiar);
   pub_handler().SetImuDataCallback(LidarCommonCallback::LidarImuDataCallback, g_lds_ldiar);
+  pub_handler().SetPointCloudsCallback(LidarCommonCallback::OnLidarPointClounCb, g_lds_ldiar);
 
   double publish_freq = Lds::GetLdsFrequency();
   pub_handler().SetPointCloudConfig(publish_freq);
@@ -190,11 +194,27 @@ int LdsLidar::DeInitLdsLidar(void) {
     return -1;
   }
 
-  if (lidar_summary_info_.lidar_type & kLivoxLidarType) {
-    LivoxLidarSdkUninit();
-    printf("Livox Lidar SDK Deinit completely!\n");
+  {
+    std::lock_guard<std::mutex> lock(async_cmd_mutex_);
+    if (lidar_summary_info_.lidar_type & kLivoxLidarType) {
+      SetLivoxLidarInfoCallback(nullptr, nullptr);
+      LivoxLidarSdkUninit();
+      printf("Livox Lidar SDK Deinit completely!\n");
+    }
   }
 
+  ResetLdsLidar();
+  cache_index_.Clear();
+  pub_handler().ClearAllLidarsExtrinsicParams();
+  LivoxLidarCallback::ResetRetries();
+  global_fov_en_ = false;
+  global_yaw_start_ = 0;
+  global_yaw_stop_ = 0;
+  global_pitch_start_ = 0;
+  global_pitch_stop_ = 0;
+  lidar_summary_info_.lidar_type = 0;
+
+  is_initialized_ = false;
   return 0;
 }
 
